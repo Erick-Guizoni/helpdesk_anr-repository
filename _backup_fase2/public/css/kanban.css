@@ -1,0 +1,107 @@
+/* Atribuídas a mim e Caixa de entrada */
+#conteudo:has(.quadro-kanban),
+#conteudo:has(.lista-inbox) {
+  padding: 18px;
+}
+
+#conteudo > h1 {
+  margin: 0 0 18px;
+  color: #fff;
+  font-size: 1.45rem;
+}
+
+/* Quadro */
+.quadro-kanban {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(190px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.coluna-kanban {
+  min-height: 420px;
+  padding: 12px;
+  border-radius: 15px;
+  background: #aaa1a3;
+}
+
+.coluna-kanban h2 {
+  margin: 0 0 14px;
+  color: #fff;
+  font-size: 1rem;
+}
+
+.cartao-tarefa {
+  margin-bottom: 9px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #2679aa;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.coluna-kanban:nth-child(1) .cartao-tarefa {
+  background: #b52323;
+}
+
+.coluna-kanban:nth-child(2) .cartao-tarefa {
+  background: #e9aa00;
+  color: #212121;
+}
+
+.coluna-kanban:nth-child(5) .cartao-tarefa {
+  background: #119a25;
+}
+
+.cartao-tarefa h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.cartao-tarefa p {
+  margin: 5px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+/* Caixa de entrada */
+.lista-inbox {
+  display: grid;
+  gap: 10px;
+  max-width: 1100px;
+}
+
+.lista-inbox > p {
+  color: #fff;
+}
+
+.item-inbox {
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: #696fa4;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.item-inbox:has(p:last-child) {
+  box-shadow: 0 2px 5px rgb(0 0 0 / 16%);
+}
+
+.item-inbox h2 {
+  margin: 0 0 7px;
+  font-size: 1rem;
+}
+
+.item-inbox p {
+  margin: 4px 0;
+  font-size: 0.88rem;
+}
+
+/* Telas menores */
+@media (max-width: 900px) {
+  .quadro-kanban {
+    grid-template-columns: repeat(5, minmax(220px, 220px));
+  }
+}
