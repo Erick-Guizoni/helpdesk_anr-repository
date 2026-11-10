@@ -30,7 +30,16 @@ SESSION_SECRET=...        (32 caracteres ou mais)
 HOST=192.168.0.162        (IP da VPN em que o servidor atende)
 PORT=80                   (80 = endereço sem ":porta"; padrão 3000)
 FUSO_HORARIO=America/Sao_Paulo   (opcional)
+TRUST_PROXY=loopback      (só com IIS na frente; ver abaixo)
 ```
+
+## IIS na frente (servidor de produção)
+
+No servidor, o IIS atende `http://helpdesk-anr.com.br` na porta 80 e
+encaminha para o Node em `127.0.0.1:3000`. Instale no IIS os módulos
+"URL Rewrite" e "Application Request Routing" e rode, como administrador,
+`scripts\windows\iis\configurar-iis.ps1`. No `.env`: `HOST=127.0.0.1`,
+`PORT=3000`, `TRUST_PROXY=loopback`.
 
 ## Endereço (http://helpdesk-anr.com)
 

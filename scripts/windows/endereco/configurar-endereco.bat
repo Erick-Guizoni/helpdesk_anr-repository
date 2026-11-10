@@ -1,14 +1,14 @@
 @echo off
 rem ============================================================
 rem  Helpdesk ANR - faz este computador abrir o helpdesk pelo nome
-rem  http://helpdesk-anr.com  em vez de  http://192.168.0.162:3000
+rem  http://helpdesk-anr.com.br  em vez de  http://192.168.0.223:3000
 rem
 rem  Use SO se a rede nao tiver um servidor DNS onde cadastrar o nome
 rem  (com DNS, cadastre la uma vez e nao precisa rodar isto em cada PC).
 rem  Rode uma vez em cada computador. Pede permissao de administrador.
 rem ============================================================
-set "NOME=helpdesk-anr.com"
-set "IP=192.168.0.162"
+set "NOME=helpdesk-anr.com.br"
+set "IP=192.168.0.223"
 set "HOSTS=%SystemRoot%\System32\drivers\etc\hosts"
 
 rem Pede permissao de administrador se ainda nao tiver.

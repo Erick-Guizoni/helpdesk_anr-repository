@@ -22,6 +22,14 @@ if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
 
 app.disable('x-powered-by');
 
+// Atrás do IIS (ou outro proxy), o IP de quem acessa vem no cabeçalho
+// X-Forwarded-For. TRUST_PROXY=loopback confia só no proxy da própria
+// máquina; sem isso, todo mundo pareceria ter o IP do servidor e o limite
+// de tentativas de login bloquearia a empresa inteira de uma vez.
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', process.env.TRUST_PROXY);
+}
+
 // Cabeçalhos básicos de segurança, sem depender de pacote extra.
 app.use((req, res, next) => {
   res.set({

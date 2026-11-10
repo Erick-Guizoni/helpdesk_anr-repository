@@ -680,3 +680,25 @@
 .botao-lixeira:disabled { opacity: .3; cursor: default; }
 .checklist-grupo h4 { align-items: center; }
 .checklist-grupo h4 > span { flex: 1; }
+
+/* Lembrete do ditado por voz (Criar tarefa) */
+.dica-ditado {
+  margin: 0 0 var(--esp-3);
+  padding: var(--esp-2) var(--esp-3);
+  color: #422006;
+  font-size: .82rem;
+  line-height: 1.5;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  border-radius: var(--raio-p);
+}
+.dica-ditado kbd {
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: .78rem;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid #d6a700;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}

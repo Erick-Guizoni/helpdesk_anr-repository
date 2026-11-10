@@ -512,6 +512,11 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
             campo('Data inicial', dataInicio), campo('Vencimento', vencimento))),
         blocoRecorrencia),
       elemento('div', { classe: 'criar-coluna' },
+        // Lembrete do ditado do Windows (Win + H funciona em qualquer campo de texto).
+        elemento('p', { classe: 'dica-ditado' },
+          '🎤 Se está usando computador e tem microfone, pode ditar em vez de digitar: ',
+          'clique no campo e aperte ',
+          elemento('kbd', { texto: 'Windows' }), ' + ', elemento('kbd', { texto: 'H' }), '.'),
         campo('Descrição', descricao),
         elemento('section', { classe: 'criar-secao' },
           elemento('h3', { texto: 'Checklist' }), areaChecklist, maisChecklist),
