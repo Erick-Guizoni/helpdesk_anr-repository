@@ -13,15 +13,23 @@ const COLUNAS = [
   { chave: 'nome', rotulo: 'Nome' },
   { chave: 'usuario', rotulo: 'Usuário' },
   { chave: 'setor', rotulo: 'Setor' },
-  { chave: 'perfil', rotulo: 'Perfil' },
+  { chave: 'perfil', rotulo: 'Perfil', valor: textoPerfis },
   { chave: 'empresa', rotulo: 'Empresa' },
   { chave: 'ativo', rotulo: 'Situação', valor: (u) => (u.ativo ? 'Ativo' : 'Inativo') },
   { chave: 'acoes', rotulo: 'Ações', ordenavel: false }
 ];
 
+// "GESTOR + ADMINISTRADOR": principal primeiro, depois os adicionais.
+function textoPerfis(usuario) {
+  return [usuario.perfil, usuario.perfis_extras_nomes].filter(Boolean).join(' + ');
+}
+
 function passaNosFiltros(usuario) {
   if (filtros.setor_id && String(usuario.setor_id) !== filtros.setor_id) return false;
-  if (filtros.perfil_id && String(usuario.perfil_id) !== filtros.perfil_id) return false;
+  if (filtros.perfil_id &&
+      ![usuario.perfil_id, ...(usuario.perfis_extras ?? [])].map(String).includes(filtros.perfil_id)) {
+    return false;
+  }
   if (filtros.empresa_id && String(usuario.empresa_id) !== filtros.empresa_id) return false;
   if (filtros.situacao === 'ativos' && !usuario.ativo) return false;
   if (filtros.situacao === 'inativos' && usuario.ativo) return false;
@@ -138,7 +146,7 @@ function desenharUsuarios() {
       usuario.nome,
       usuario.usuario,
       usuario.setor,
-      usuario.perfil,
+      textoPerfis(usuario),
       usuario.empresa,
       usuario.ativo ? 'Ativo' : 'Inativo'
     ]) {
@@ -188,8 +196,24 @@ function abrirFormulario(usuario = null) {
     }
   }
 
+  const extras = new Set((usuario?.perfis_extras ?? []).map(String));
+  for (const caixa of form.querySelectorAll('input[name="perfis_extras"]')) {
+    caixa.checked = extras.has(caixa.value);
+  }
+  sincronizarExtras(form);
+
   document.querySelector('#admin-dialog').showModal();
   form.elements.nome.focus();
+}
+
+// O perfil principal não aparece de novo em "Perfis adicionais".
+function sincronizarExtras(form) {
+  const principal = form.elements.perfil_id.value;
+  for (const caixa of form.querySelectorAll('input[name="perfis_extras"]')) {
+    const igual = caixa.value === principal;
+    caixa.closest('label').hidden = igual;
+    if (igual) caixa.checked = false;
+  }
 }
 
 async function mudarAtivo(usuario) {
@@ -271,9 +295,16 @@ export async function carregarAdministracao(conteudo) {
           <select name="setor_id" required></select>
         </label>
 
-        <label>Perfil
+        <label>Perfil principal
           <select name="perfil_id" required></select>
         </label>
+
+        <fieldset class="admin-perfis-extras">
+          <legend>Perfis adicionais</legend>
+          <p class="admin-dica">A pessoa soma o que cada perfil permite
+            (ex.: GESTOR + ADMINISTRADOR + GESTORES GERAL).</p>
+          <div id="admin-perfis-extras"></div>
+        </fieldset>
 
         <label>Empresa
           <select name="empresa_id" required></select>
@@ -296,6 +327,18 @@ export async function carregarAdministracao(conteudo) {
     const form = document.querySelector('#admin-form');
     preencherSelect(form.elements.setor_id, catalogos.setores);
     preencherSelect(form.elements.perfil_id, catalogos.perfis);
+    document.querySelector('#admin-perfis-extras').replaceChildren(
+      ...catalogos.perfis.map((perfil) => {
+        const rotulo = document.createElement('label');
+        rotulo.className = 'opcao-extra';
+        const caixa = document.createElement('input');
+        caixa.type = 'checkbox';
+        caixa.name = 'perfis_extras';
+        caixa.value = String(perfil.id);
+        rotulo.append(caixa, document.createTextNode(` ${perfil.nome}`));
+        return rotulo;
+      }));
+    form.elements.perfil_id.addEventListener('change', () => sincronizarExtras(form));
     preencherSelect(form.elements.empresa_id, catalogos.empresas);
     montarFiltros();
 
@@ -318,6 +361,8 @@ export async function carregarAdministracao(conteudo) {
       const dadosUsuario = Object.fromEntries(new FormData(form));
       dadosUsuario.usuario = dadosUsuario.usuario.trim().toLowerCase();
       dadosUsuario.nome = dadosUsuario.nome.trim();
+      dadosUsuario.perfis_extras = [...form.querySelectorAll('input[name="perfis_extras"]:checked')]
+        .map((caixa) => Number(caixa.value));
 
       try {
         const resposta = await apiAdmin(

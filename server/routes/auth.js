@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const rateLimit = require('express-rate-limit');
 const pool = require('../db');
-const { exigirLogin } = require('../middleware/auth');
+const { exigirLogin, CAMPOS_ACESSO, aplicarAcesso } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -78,9 +78,11 @@ async function me(req, res, next) {
   try {
     const { rows } = await pool.query(
       `SELECT u.id, u.usuario, u.nome, u.setor_id, u.perfil_id, u.empresa_id,
-              u.deve_trocar_senha, s.nome AS setor
+              u.deve_trocar_senha, s.nome AS setor,
+              ${CAMPOS_ACESSO}
          FROM help001.usuarios u
          JOIN help001.setores s ON s.id = u.setor_id
+         JOIN help001.usuario_acesso a ON a.usuario_id = u.id
         WHERE u.id = $1 AND u.ativo = true`,
       [req.session.usuarioId]
     );
@@ -91,7 +93,7 @@ async function me(req, res, next) {
       );
     }
 
-    res.json({ usuario: rows[0] });
+    res.json({ usuario: aplicarAcesso(rows[0]) });
   } catch (erro) {
     next(erro);
   }

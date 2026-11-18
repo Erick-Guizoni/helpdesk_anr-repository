@@ -74,6 +74,7 @@ app.use('/api/reunioes', require('./routes/reunioes'));
 app.use('/api/consulta', require('./routes/consulta'));
 app.use('/api/empresas', require('./routes/empresas'));
 app.use('/api/setores', require('./routes/setores'));
+app.use('/api/perfis', require('./routes/perfis'));
 app.use('/api', require('./routes/anexos'));
 
 // Rota de API inexistente responde JSON, não a página HTML.

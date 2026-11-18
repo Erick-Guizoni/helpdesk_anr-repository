@@ -40,7 +40,8 @@ async function carregarUsuario() {
   // Só esconde os botões; quem barra o acesso de verdade é a API.
   const consulta = document.querySelector('[data-modulo="consulta"]');
   const admin = document.querySelector('[data-modulo="admin"]');
-  if (consulta) consulta.hidden = ![1, 2].includes(usuario.perfil_id);
+  // Consulta: administrador, gestor e perfis que enxergam todos os setores.
+  if (consulta) consulta.hidden = !([1, 2].includes(usuario.perfil_id) || usuario.ve_todos_setores);
   if (admin) admin.hidden = usuario.perfil_id !== 1;
 
   return usuario;

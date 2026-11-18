@@ -16,6 +16,7 @@ import {
   elemento, toast, formatarDia, hojeLocal, fimDaSemana, somarDias,
   dataDoBanco, rotuloStatus
 } from '/js/ui.js';
+import { perguntarFinalizacao } from '/js/finalizar.js';
 
 const COLUNAS = [
   { id: 'atrasadas', titulo: 'Atrasadas', classe: 'coluna-atrasada' },
@@ -72,15 +73,24 @@ async function mudarPlanejamento(tarefa, destino) {
 }
 
 async function concluir(tarefa) {
+  // Com outros responsáveis em aberto: só a minha parte ou para todos.
+  const escopo = Number(tarefa.outros_em_aberto) > 0
+    ? await perguntarFinalizacao({
+        tarefa: `#${tarefa.tarefa_id} — ${tarefa.titulo}`,
+        outros: Number(tarefa.outros_em_aberto)
+      })
+    : 'MINHA';
+  if (!escopo) throw new Error('cancelado');
+
   // Uma atribuição precisa estar em andamento antes de ser concluída.
   const url = `/api/tarefas/${tarefa.tarefa_id}/atribuicoes/${tarefa.atribuicao_id}/status`;
 
   if (tarefa.status_atribuicao === 'PENDENTE') {
     await requisitar(url, { method: 'PATCH', body: JSON.stringify({ status: 'EM_ANDAMENTO' }) });
   }
-  await requisitar(url, { method: 'PATCH', body: JSON.stringify({ status: 'CONCLUIDA' }) });
+  await requisitar(url, { method: 'PATCH', body: JSON.stringify({ status: 'CONCLUIDA', escopo }) });
 
-  toast('Tarefa finalizada', {
+  toast(escopo === 'TODOS' ? 'Tarefa finalizada para todos' : 'Tarefa finalizada', {
     tipo: 'sucesso',
     detalhe: `#${tarefa.tarefa_id} — ${tarefa.titulo}`,
     duracao: 3000
@@ -90,7 +100,9 @@ async function concluir(tarefa) {
 async function mover(tarefa, origem, destino) {
   if (!destinosPermitidos(tarefa, origem).includes(destino)) return;
 
-  if (destino === 'concluidas' &&
+  // Com outros responsáveis em aberto, a janela de "minha parte / todos"
+  // já pede a confirmação; senão, confirma aqui.
+  if (destino === 'concluidas' && !(Number(tarefa.outros_em_aberto) > 0) &&
       !confirm(`Finalizar a tarefa #${tarefa.tarefa_id}?\nUma atribuição concluída não pode ser reaberta.`)) {
     await recarregar();
     return;
@@ -100,7 +112,9 @@ async function mover(tarefa, origem, destino) {
     if (destino === 'concluidas') await concluir(tarefa);
     else await mudarPlanejamento(tarefa, destino);
   } catch (erro) {
-    toast('Não foi possível mover a tarefa', { tipo: 'erro', detalhe: erro.message });
+    if (erro.message !== 'cancelado') {
+      toast('Não foi possível mover a tarefa', { tipo: 'erro', detalhe: erro.message });
+    }
   } finally {
     await recarregar();
   }

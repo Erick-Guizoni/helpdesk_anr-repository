@@ -24,11 +24,13 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Falhar 'Abra o PowerShell como administrador.' }
 if (-not (Test-Path $appcmd)) { Falhar 'IIS nao encontrado neste servidor.' }
-if (-not (Test-Path "$env:windir\System32\inetsrv\rewrite.dll")) {
+# Os modulos instalados aparecem na lista de modulos globais do IIS.
+$modulos = (& $appcmd list config -section:system.webServer/globalModules) -join "`n"
+if ($modulos -notmatch 'rewrite\.dll') {
   Falhar 'Falta instalar o modulo "URL Rewrite" do IIS. Instale e rode de novo.'
 }
-if (-not (Test-Path "$env:windir\System32\inetsrv\requestRouter.dll")) {
-  Falhar 'Falta instalar o "Application Request Routing" (ARR) do IIS. Instale e rode de novo.'
+if ($modulos -notmatch 'requestRouter\.dll') {
+  Falhar 'Falta instalar o "Application Request Routing" (ARR) do IIS. Instale e rode de novo (e feche/abra o PowerShell).'
 }
 
 # --- 2. Proxy do ARR ---------------------------------------------------------

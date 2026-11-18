@@ -6,6 +6,21 @@ const { carregarUsuario, exigirPerfil, PERFIL } = require('../middleware/auth');
 
 const router = express.Router();
 
+async function emTransacao(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const resultado = await fn(client);
+    await client.query('COMMIT');
+    return resultado;
+  } catch (erro) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw erro;
+  } finally {
+    client.release();
+  }
+}
+
 // Senha temporária aleatória a cada criação ou redefinição.
 // 9 bytes em base64url = 12 caracteres (letras, números, - e _).
 function gerarSenhaTemporaria() {
@@ -21,6 +36,35 @@ function texto(valor, maximo) {
 function inteiro(valor) {
   const numero = Number(valor);
   return Number.isSafeInteger(numero) && numero > 0 ? numero : null;
+}
+
+// Perfis adicionais (além do principal). Lista de ids sem repetição; o
+// principal, se vier junto, é ignorado.
+function perfisExtras(valor, principal) {
+  if (valor == null) return [];
+  if (!Array.isArray(valor) || valor.length > 20) return null;
+  const ids = valor.map(inteiro);
+  if (ids.some((id) => !id)) return null;
+  return [...new Set(ids)].filter((id) => id !== principal);
+}
+
+async function perfisExistem(ids) {
+  if (!ids.length) return true;
+  const { rows } = await pool.query(
+    'SELECT COUNT(*)::int AS n FROM help001.perfis WHERE id = ANY($1::int[])', [ids]
+  );
+  return rows[0].n === ids.length;
+}
+
+async function gravarPerfisExtras(client, usuarioId, ids) {
+  await client.query('DELETE FROM help001.usuario_perfis WHERE usuario_id = $1', [usuarioId]);
+  if (ids.length) {
+    await client.query(
+      `INSERT INTO help001.usuario_perfis (usuario_id, perfil_id)
+       SELECT $1, unnest($2::int[])`,
+      [usuarioId, ids]
+    );
+  }
 }
 
 async function referenciasValidas(setorId, perfilId, empresaId) {
@@ -54,7 +98,10 @@ function dadosUsuario(body) {
     return null;
   }
 
-  return { usuario, nome, email, setorId, perfilId, empresaId };
+  const extras = perfisExtras(body.perfis_extras, perfilId);
+  if (extras === null) return null;
+
+  return { usuario, nome, email, setorId, perfilId, empresaId, extras };
 }
 
 // Todas as rotas abaixo exigem sessão, senha já trocada e perfil administrador.
@@ -84,7 +131,14 @@ router.get('/', async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT u.id, u.usuario, u.nome, u.email, u.ativo,
               u.deve_trocar_senha, u.setor_id, u.perfil_id, u.empresa_id,
-              s.nome AS setor, p.nome AS perfil, e.nome AS empresa
+              s.nome AS setor, p.nome AS perfil, e.nome AS empresa,
+              COALESCE((SELECT array_agg(up.perfil_id ORDER BY up.perfil_id)
+                          FROM help001.usuario_perfis up
+                         WHERE up.usuario_id = u.id), '{}') AS perfis_extras,
+              COALESCE((SELECT string_agg(px.nome, ' + ' ORDER BY px.id)
+                          FROM help001.usuario_perfis up
+                          JOIN help001.perfis px ON px.id = up.perfil_id
+                         WHERE up.usuario_id = u.id), '') AS perfis_extras_nomes
          FROM help001.usuarios u
          JOIN help001.setores s ON s.id = u.setor_id
          JOIN help001.perfis p ON p.id = u.perfil_id
@@ -104,24 +158,28 @@ router.post('/', async (req, res, next) => {
 
     if (!dados || !(await referenciasValidas(
       dados.setorId, dados.perfilId, dados.empresaId
-    ))) {
+    )) || !(await perfisExistem(dados.extras))) {
       return res.status(400).json({ erro: 'Confira os dados do usuário.' });
     }
 
     const senhaTemporaria = gerarSenhaTemporaria();
     const hash = await bcrypt.hash(senhaTemporaria, 12);
 
-    const { rows } = await pool.query(
-      `INSERT INTO help001.usuarios
-         (usuario, nome, email, senha_hash, deve_trocar_senha,
-          setor_id, perfil_id, empresa_id)
-       VALUES ($1, $2, $3, $4, true, $5, $6, $7)
-       RETURNING id, usuario`,
-      [
-        dados.usuario, dados.nome, dados.email, hash,
-        dados.setorId, dados.perfilId, dados.empresaId
-      ]
-    );
+    const rows = await emTransacao(async (client) => {
+      const criado = await client.query(
+        `INSERT INTO help001.usuarios
+           (usuario, nome, email, senha_hash, deve_trocar_senha,
+            setor_id, perfil_id, empresa_id)
+         VALUES ($1, $2, $3, $4, true, $5, $6, $7)
+         RETURNING id, usuario`,
+        [
+          dados.usuario, dados.nome, dados.email, hash,
+          dados.setorId, dados.perfilId, dados.empresaId
+        ]
+      );
+      await gravarPerfisExtras(client, criado.rows[0].id, dados.extras);
+      return criado.rows;
+    });
 
     // A senha só é devolvida aqui, uma vez. O banco guarda apenas o hash.
     res.status(201).json({
@@ -144,18 +202,20 @@ router.patch('/:id', async (req, res, next) => {
 
     if (!id || !dados || !(await referenciasValidas(
       dados.setorId, dados.perfilId, dados.empresaId
-    ))) {
+    )) || !(await perfisExistem(dados.extras))) {
       return res.status(400).json({ erro: 'Confira os dados do usuário.' });
     }
 
     // Impede o admin de tirar o próprio perfil de administrador por engano.
-    if (id === req.usuarioAtual.id && dados.perfilId !== PERFIL.ADMINISTRADOR) {
+    if (id === req.usuarioAtual.id && dados.perfilId !== PERFIL.ADMINISTRADOR &&
+        !dados.extras.includes(PERFIL.ADMINISTRADOR)) {
       return res.status(400).json({
         erro: 'Você não pode remover seu próprio perfil de administrador.'
       });
     }
 
-    const { rows } = await pool.query(
+    const rows = await emTransacao(async (client) => {
+      const atualizado = await client.query(
       `UPDATE help001.usuarios
           SET usuario = $1,
               nome = $2,
@@ -170,7 +230,10 @@ router.patch('/:id', async (req, res, next) => {
         dados.usuario, dados.nome, dados.email,
         dados.setorId, dados.perfilId, dados.empresaId, id
       ]
-    );
+      );
+      if (atualizado.rows.length) await gravarPerfisExtras(client, id, dados.extras);
+      return atualizado.rows;
+    });
 
     if (!rows.length) {
       return res.status(404).json({ erro: 'Usuário não encontrado.' });
@@ -276,8 +339,9 @@ router.get('/assuntos/responsaveis', async (req, res, next) => {
           ORDER BY s.nome, a.nome`
       ),
       pool.query(
-        `SELECT u.id, u.nome, u.setor_id, u.perfil_id
+        `SELECT u.id, u.nome, u.setor_id, u.perfil_id, x.eh_gestor AS gestor
            FROM help001.usuarios u
+           JOIN help001.usuario_acesso x ON x.usuario_id = u.id
           WHERE u.ativo = true
           ORDER BY u.nome, u.id`
       ),
@@ -343,10 +407,11 @@ router.put('/assuntos/:id/responsaveis', async (req, res, next) => {
     }
 
     const usuariosResult = await client.query(
-      `SELECT id, setor_id, perfil_id
-         FROM help001.usuarios
-        WHERE id = ANY($1::bigint[]) AND ativo = true
-        FOR SHARE`,
+      `SELECT u.id, u.setor_id, x.eh_gestor AS gestor
+         FROM help001.usuarios u
+         JOIN help001.usuario_acesso x ON x.usuario_id = u.id
+        WHERE u.id = ANY($1::bigint[]) AND u.ativo = true
+        FOR SHARE OF u`,
       [usuarioIds]
     );
 
@@ -355,7 +420,7 @@ router.put('/assuntos/:id/responsaveis', async (req, res, next) => {
     if (validos.length !== usuarioIds.length ||
         validos.some((u) =>
           u.setor_id !== assunto.setor_id ||
-          (assunto.somente_gestor && u.perfil_id !== 2)
+          (assunto.somente_gestor && !u.gestor)
         )) {
       await client.query('ROLLBACK');
       return res.status(400).json({

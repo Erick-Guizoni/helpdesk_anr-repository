@@ -6,10 +6,11 @@
 
 const express = require('express');
 const pool = require('../db');
-const { carregarUsuario, exigirPerfil, PERFIL } = require('../middleware/auth');
+const { carregarUsuario, exigirGestao, PERFIL } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(carregarUsuario, exigirPerfil(PERFIL.ADMINISTRADOR, PERFIL.GESTOR));
+// Administrador, gestor e perfis que enxergam todos os setores (GESTORES GERAL).
+router.use(carregarUsuario, exigirGestao);
 
 const FUSO = /^[A-Za-z]+(\/[A-Za-z_+-]+)+$/.test(process.env.FUSO_HORARIO || '')
   ? process.env.FUSO_HORARIO
@@ -52,7 +53,7 @@ function montarFiltros(query, usuario) {
   const params = [];
   const p = (valor) => { params.push(valor); return `$${params.length}`; };
 
-  if (usuario.perfil_id === PERFIL.GESTOR) {
+  if (usuario.perfil_id === PERFIL.GESTOR && !usuario.ve_todos_setores) {
     condicoes.push(`EXISTS (SELECT 1 FROM help001.tarefa_destinos td
                              WHERE td.tarefa_id = t.id AND td.setor_id = ${p(usuario.setor_id)})`);
   }
@@ -137,7 +138,7 @@ const JUNCOES = `
 router.get('/filtros', async (req, res, next) => {
   try {
     const u = req.usuarioAtual;
-    const gestor = u.perfil_id === PERFIL.GESTOR;
+    const gestor = u.perfil_id === PERFIL.GESTOR && !u.ve_todos_setores;
 
     const [empresas, setores, usuarios] = await Promise.all([
       pool.query('SELECT id, nome FROM help001.empresas ORDER BY nome'),

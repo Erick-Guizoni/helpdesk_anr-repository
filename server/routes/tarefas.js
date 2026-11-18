@@ -57,7 +57,12 @@ router.get("/minhas", async (req, res, next) => {
          (SELECT COUNT(*) FROM help001.tarefa_checklist c
            WHERE c.tarefa_id = t.id) AS checklist_total,
          (SELECT COUNT(*) FROM help001.tarefa_checklist c
-           WHERE c.tarefa_id = t.id AND c.concluido) AS checklist_feitos
+           WHERE c.tarefa_id = t.id AND c.concluido) AS checklist_feitos,
+         -- Outras pessoas com a parte em aberto (para "finalizar para todos").
+         (SELECT COUNT(*) FROM help001.tarefa_atribuicoes x
+            JOIN help001.tarefa_destinos y ON y.id = x.destino_id
+           WHERE y.tarefa_id = t.id AND x.id <> ta.id
+             AND x.status IN ('PENDENTE', 'EM_ANDAMENTO')) AS outros_em_aberto
        FROM help001.tarefa_atribuicoes ta
        JOIN help001.tarefa_destinos td
          ON td.id = ta.destino_id
@@ -92,6 +97,150 @@ router.get("/minhas", async (req, res, next) => {
   }
 });
 
+// Confere um destino (setor, assunto e responsáveis) e devolve os dados limpos.
+// Usado ao criar a tarefa e ao atribuir mais pessoas depois.
+// Lança erro com httpStatus 400 se algo estiver errado.
+async function validarDestino(client, destino) {
+  const setorId = idValido(destino?.setor_id);
+
+  const assuntoId =
+    destino?.assunto_id == null || destino.assunto_id === ""
+      ? null
+      : idValido(destino.assunto_id);
+
+  const assuntoLivre =
+    typeof destino?.assunto_livre === "string"
+      ? destino.assunto_livre.trim()
+      : "";
+
+  const usuarioIds = destino?.usuario_ids;
+
+  if (
+    !setorId ||
+    (destino?.assunto_id != null &&
+      destino.assunto_id !== "" &&
+      !assuntoId) ||
+    !Array.isArray(usuarioIds) ||
+    usuarioIds.length < 1 ||
+    usuarioIds.length > 100 ||
+    usuarioIds.some((id) => !idValido(id))
+  ) {
+    throw Object.assign(new Error("Destino ou responsáveis inválidos."), {
+      httpStatus: 400,
+    });
+  }
+
+  const ids = usuarioIds.map(Number);
+
+  if (new Set(ids).size !== ids.length) {
+    throw Object.assign(
+      new Error("Há responsáveis repetidos no destino."),
+      { httpStatus: 400 },
+    );
+  }
+
+  const setorResult = await client.query(
+    `SELECT id
+       FROM help001.setores
+      WHERE id = $1 AND ativo = true`,
+    [setorId],
+  );
+
+  if (!setorResult.rows.length) {
+    throw Object.assign(new Error("Setor inválido ou inativo."), {
+      httpStatus: 400,
+    });
+  }
+
+  let assunto = null;
+
+  if (assuntoId) {
+    const assuntoResult = await client.query(
+      `SELECT id, somente_gestor, permite_responsavel_livre
+         FROM help001.assuntos
+        WHERE id = $1 AND setor_id = $2 AND ativo = true`,
+      [assuntoId, setorId],
+    );
+
+    assunto = assuntoResult.rows[0];
+
+    if (!assunto) {
+      throw Object.assign(
+        new Error("Assunto inválido para o setor escolhido."),
+        { httpStatus: 400 },
+      );
+    }
+  }
+
+  // "Outros Assuntos" é armazenado como texto livre, sem assunto_id.
+  const usaTextoLivre = !assuntoId || assunto.permite_responsavel_livre;
+
+  if (
+    (usaTextoLivre && (!assuntoLivre || assuntoLivre.length > 150)) ||
+    (!usaTextoLivre && assuntoLivre)
+  ) {
+    throw Object.assign(
+      new Error("Informe o assunto corretamente para este destino."),
+      { httpStatus: 400 },
+    );
+  }
+
+  // Perfil coringa (recebe_qualquer_assunto) pode receber em qualquer setor e
+  // assunto; perfil que enxerga todos os setores conta como gestor.
+  const usuariosResult = await client.query(
+    `SELECT u.id, u.setor_id, u.perfil_id,
+            p.recebe_qualquer_assunto AS coringa,
+            (p.eh_gestor OR p.ve_todos_setores) AS gestor
+       FROM help001.usuarios u
+       JOIN help001.usuario_acesso p ON p.usuario_id = u.id
+      WHERE u.id = ANY($1::bigint[]) AND u.ativo = true
+      FOR SHARE OF u`,
+    [ids],
+  );
+
+  if (
+    usuariosResult.rows.length !== ids.length ||
+    usuariosResult.rows.some(
+      (usuario) =>
+        (usuario.setor_id !== setorId && !usuario.coringa) ||
+        (assunto?.somente_gestor && !usuario.gestor && !usuario.coringa),
+    )
+  ) {
+    throw Object.assign(
+      new Error("Selecione responsáveis ativos e elegíveis do setor."),
+      { httpStatus: 400 },
+    );
+  }
+
+  const precisamVinculo = usuariosResult.rows
+    .filter((usuario) => !usuario.coringa)
+    .map((usuario) => Number(usuario.id));
+
+  if (assunto && !assunto.permite_responsavel_livre && precisamVinculo.length) {
+    const vinculosResult = await client.query(
+      `SELECT usuario_id
+         FROM help001.assunto_responsaveis
+        WHERE assunto_id = $1
+          AND usuario_id = ANY($2::bigint[])`,
+      [assuntoId, precisamVinculo],
+    );
+
+    if (vinculosResult.rows.length !== precisamVinculo.length) {
+      throw Object.assign(
+        new Error("Um responsável não está vinculado ao assunto."),
+        { httpStatus: 400 },
+      );
+    }
+  }
+
+  return {
+    setorId,
+    assuntoId: usaTextoLivre ? null : assuntoId,
+    assuntoLivre: usaTextoLivre ? assuntoLivre : null,
+    usuarioIds: ids,
+  };
+}
+
 // GET /api/tarefas/catalogo
 // O catálogo ajuda a montar o formulário; a criação valida tudo novamente.
 router.get("/catalogo", async (req, res, next) => {
@@ -110,10 +259,15 @@ router.get("/catalogo", async (req, res, next) => {
           WHERE ativo = true
           ORDER BY nome`,
       ),
+      // coringa: aparece em qualquer setor/assunto; gestor: pode receber
+      // assuntos "só de gestores" (gestor do setor ou perfil que vê todos).
       pool.query(
         `SELECT u.id, u.nome, u.setor_id, u.perfil_id,
-                ar.assunto_id
+                ar.assunto_id,
+                p.recebe_qualquer_assunto AS coringa,
+                (p.eh_gestor OR p.ve_todos_setores) AS gestor
            FROM help001.usuarios u
+           JOIN help001.usuario_acesso p ON p.usuario_id = u.id
            LEFT JOIN help001.assunto_responsaveis ar
              ON ar.usuario_id = u.id
           WHERE u.ativo = true
@@ -508,6 +662,12 @@ router.get("/:id", async (req, res, next) => {
         // Quem pode ver a tarefa pode responder, anexar e adicionar itens,
         // enquanto ela não estiver cancelada.
         pode_participar: tarefa.status !== "CANCELADA",
+        // O título só pode ser corrigido por quem criou (ou o administrador).
+        pode_editar_titulo:
+          tarefa.status !== "CANCELADA" &&
+          (Number(tarefa.criador_id) === Number(usuario.id) ||
+            usuario.perfil_id === PERFIL.ADMINISTRADOR),
+        pode_atribuir: podeAtribuir(tarefa, [...destinosPorId.values()], usuario),
       },
     });
   } catch (erro) {
@@ -623,17 +783,24 @@ router.patch("/:id/checklist/:itemId", async (req, res, next) => {
 });
 
 // PATCH /api/tarefas/:id/atribuicoes/:atribuicaoId/status
+//   { "status": "EM_ANDAMENTO" | "CONCLUIDA", "escopo": "MINHA" | "TODOS" }
+// escopo TODOS (só ao concluir): finaliza a tarefa para todos os responsáveis.
+// As partes em aberto dos outros ficam concluídas, e o histórico diz quem
+// finalizou para todos (usado quando qualquer um dos atribuídos pode resolver).
 router.patch(
   "/:id/atribuicoes/:atribuicaoId/status",
   async (req, res, next) => {
     const tarefaId = idValido(req.params.id);
     const atribuicaoId = idValido(req.params.atribuicaoId);
     const novoStatus = req.body?.status;
+    const escopo = req.body?.escopo ?? "MINHA";
 
     if (
       !tarefaId ||
       !atribuicaoId ||
-      !["EM_ANDAMENTO", "CONCLUIDA"].includes(novoStatus)
+      !["EM_ANDAMENTO", "CONCLUIDA"].includes(novoStatus) ||
+      !["MINHA", "TODOS"].includes(escopo) ||
+      (escopo === "TODOS" && novoStatus !== "CONCLUIDA")
     ) {
       return res.status(400).json({ erro: "Dados da atribuição inválidos." });
     }
@@ -720,6 +887,22 @@ router.patch(
         [atribuicaoId, novoStatus],
       );
 
+      // Finalizar para todos: fecha as partes em aberto dos demais.
+      let finalizadosPorMim = [];
+      if (escopo === "TODOS") {
+        finalizadosPorMim = (await client.query(
+          `UPDATE help001.tarefa_atribuicoes ta
+              SET status = 'CONCLUIDA', concluida_em = now()
+             FROM help001.tarefa_destinos td
+            WHERE td.id = ta.destino_id
+              AND td.tarefa_id = $1
+              AND ta.id <> $2
+              AND ta.status IN ('PENDENTE', 'EM_ANDAMENTO')
+          RETURNING ta.usuario_id`,
+          [tarefaId, atribuicaoId],
+        )).rows.map((linha) => Number(linha.usuario_id));
+      }
+
       const pendentesResult = await client.query(
         `SELECT
          -- Encaminhada não conta: quem recebeu tem a própria atribuição.
@@ -760,9 +943,13 @@ router.patch(
           : "ATRIBUICAO_INICIADA";
 
       const detalhes =
-        novoStatus === "CONCLUIDA"
-          ? "Finalizou sua atribuição."
-          : "Iniciou sua atribuição.";
+        novoStatus !== "CONCLUIDA"
+          ? "Iniciou sua atribuição."
+          : finalizadosPorMim.length
+            ? `Finalizou a tarefa para todos (${finalizadosPorMim.length + 1} responsáveis).`
+            : escopo === "TODOS"
+              ? "Finalizou a tarefa para todos."
+              : "Finalizou sua parte.";
 
       const historicoResult = await client.query(
         `INSERT INTO help001.tarefa_historico
@@ -785,6 +972,17 @@ router.patch(
         status_tarefa: statusTarefa,
       });
 
+      // Quem teve a parte finalizada por outra pessoa fica sabendo.
+      if (finalizadosPorMim.length) {
+        avisar(finalizadosPorMim.filter((id) => id !== req.usuarioAtual.id), "tarefa-concluida",
+          { tarefa_id: tarefaId, titulo: tarefaResult.rows[0].titulo, autor: req.usuarioAtual.nome },
+          {
+            tipo: TIPO.TAREFA_CONCLUIDA,
+            tarefa_id: tarefaId,
+            mensagem: `#${tarefaId} — ${tarefaResult.rows[0].titulo}: finalizada para todos por ${req.usuarioAtual.nome}.`,
+          });
+      }
+
       // Quando a tarefa inteira termina, quem criou fica sabendo pelo sino.
       if (statusTarefa === "CONCLUIDA" &&
           tarefaResult.rows[0].criador_id !== req.usuarioAtual.id) {
@@ -802,6 +1000,7 @@ router.patch(
         status_atribuicao: novoStatus,
         status_tarefa: statusTarefa,
         alterado: true,
+        finalizados_junto: finalizadosPorMim.length,
         evento: historicoResult.rows[0],
       });
     } catch (erro) {
@@ -872,135 +1071,7 @@ router.post("/", async (req, res, next) => {
     const destinosValidados = [];
 
     for (const destino of destinos) {
-      const setorId = idValido(destino?.setor_id);
-
-      const assuntoId =
-        destino?.assunto_id == null || destino.assunto_id === ""
-          ? null
-          : idValido(destino.assunto_id);
-
-      const assuntoLivre =
-        typeof destino?.assunto_livre === "string"
-          ? destino.assunto_livre.trim()
-          : "";
-
-      const usuarioIds = destino?.usuario_ids;
-
-      if (
-        !setorId ||
-        (destino?.assunto_id != null &&
-          destino.assunto_id !== "" &&
-          !assuntoId) ||
-        !Array.isArray(usuarioIds) ||
-        usuarioIds.length < 1 ||
-        usuarioIds.length > 100 ||
-        usuarioIds.some((id) => !idValido(id))
-      ) {
-        throw Object.assign(new Error("Destino ou responsáveis inválidos."), {
-          httpStatus: 400,
-        });
-      }
-
-      const ids = usuarioIds.map(Number);
-
-      if (new Set(ids).size !== ids.length) {
-        throw Object.assign(
-          new Error("Há responsáveis repetidos no destino."),
-          { httpStatus: 400 },
-        );
-      }
-
-      const setorResult = await client.query(
-        `SELECT id
-           FROM help001.setores
-          WHERE id = $1 AND ativo = true`,
-        [setorId],
-      );
-
-      if (!setorResult.rows.length) {
-        throw Object.assign(new Error("Setor inválido ou inativo."), {
-          httpStatus: 400,
-        });
-      }
-
-      let assunto = null;
-
-      if (assuntoId) {
-        const assuntoResult = await client.query(
-          `SELECT id, somente_gestor, permite_responsavel_livre
-             FROM help001.assuntos
-            WHERE id = $1 AND setor_id = $2 AND ativo = true`,
-          [assuntoId, setorId],
-        );
-
-        assunto = assuntoResult.rows[0];
-
-        if (!assunto) {
-          throw Object.assign(
-            new Error("Assunto inválido para o setor escolhido."),
-            { httpStatus: 400 },
-          );
-        }
-      }
-
-      // "Outros Assuntos" é armazenado como texto livre, sem assunto_id.
-      const usaTextoLivre = !assuntoId || assunto.permite_responsavel_livre;
-
-      if (
-        (usaTextoLivre && (!assuntoLivre || assuntoLivre.length > 150)) ||
-        (!usaTextoLivre && assuntoLivre)
-      ) {
-        throw Object.assign(
-          new Error("Informe o assunto corretamente para este destino."),
-          { httpStatus: 400 },
-        );
-      }
-
-      const usuariosResult = await client.query(
-        `SELECT id, setor_id, perfil_id
-           FROM help001.usuarios
-          WHERE id = ANY($1::bigint[]) AND ativo = true
-          FOR SHARE`,
-        [ids],
-      );
-
-      if (
-        usuariosResult.rows.length !== ids.length ||
-        usuariosResult.rows.some(
-          (usuario) =>
-            usuario.setor_id !== setorId ||
-            (assunto?.somente_gestor && usuario.perfil_id !== 2),
-        )
-      ) {
-        throw Object.assign(
-          new Error("Selecione responsáveis ativos e elegíveis do setor."),
-          { httpStatus: 400 },
-        );
-      }
-
-      if (assunto && !assunto.permite_responsavel_livre) {
-        const vinculosResult = await client.query(
-          `SELECT usuario_id
-             FROM help001.assunto_responsaveis
-            WHERE assunto_id = $1
-              AND usuario_id = ANY($2::bigint[])`,
-          [assuntoId, ids],
-        );
-
-        if (vinculosResult.rows.length !== ids.length) {
-          throw Object.assign(
-            new Error("Um responsável não está vinculado ao assunto."),
-            { httpStatus: 400 },
-          );
-        }
-      }
-
-      destinosValidados.push({
-        setorId,
-        assuntoId: usaTextoLivre ? null : assuntoId,
-        assuntoLivre: usaTextoLivre ? assuntoLivre : null,
-        usuarioIds: ids,
-      });
+      destinosValidados.push(await validarDestino(client, destino));
     }
 
     // Escapa a descrição em texto simples antes de gravá-la em descricao_html.
@@ -1151,6 +1222,7 @@ async function pessoasMencionaveis(db, tarefaId) {
     `SELECT DISTINCT u.id, u.nome, s.nome AS setor
        FROM help001.usuarios u
        JOIN help001.setores s ON s.id = u.setor_id
+       JOIN help001.usuario_acesso acesso ON acesso.usuario_id = u.id
       WHERE u.ativo
         AND (
           u.id = (SELECT criador_id FROM help001.tarefas WHERE id = $1)
@@ -1158,11 +1230,12 @@ async function pessoasMencionaveis(db, tarefaId) {
                         FROM help001.tarefa_destinos td
                         JOIN help001.tarefa_atribuicoes ta ON ta.destino_id = td.id
                        WHERE td.tarefa_id = $1 AND ta.status <> 'CANCELADA')
-          OR (u.perfil_id = $2 AND u.setor_id IN (
+          OR (acesso.eh_gestor AND u.setor_id IN (
                 SELECT setor_id FROM help001.tarefa_destinos WHERE tarefa_id = $1))
+          OR acesso.ve_todos_setores
         )
       ORDER BY u.nome`,
-    [tarefaId, PERFIL.GESTOR],
+    [tarefaId],
   );
   return rows.map((linha) => ({ ...linha, id: Number(linha.id) }));
 }
@@ -1598,25 +1671,28 @@ router.post("/:id/encaminhar", async (req, res, next) => {
       }
 
       const novoResult = await client.query(
-        `SELECT id, nome, setor_id, perfil_id
-           FROM help001.usuarios
-          WHERE id = $1 AND ativo = true
-          FOR SHARE`,
+        `SELECT u.id, u.nome, u.setor_id, u.perfil_id,
+                p.recebe_qualquer_assunto AS coringa,
+                (p.eh_gestor OR p.ve_todos_setores) AS gestor
+           FROM help001.usuarios u
+           JOIN help001.usuario_acesso p ON p.usuario_id = u.id
+          WHERE u.id = $1 AND u.ativo = true
+          FOR SHARE OF u`,
         [novoUsuarioId],
       );
       const novo = novoResult.rows[0];
-      if (!novo || novo.setor_id !== atribuicao.setor_id) {
+      if (!novo || (novo.setor_id !== atribuicao.setor_id && !novo.coringa)) {
         throw erroHttp(400, "O novo responsável precisa ser um usuário ativo do mesmo setor.");
       }
 
-      if (atribuicao.assunto_id) {
+      if (atribuicao.assunto_id && !novo.coringa) {
         const assunto = (await client.query(
           `SELECT somente_gestor, permite_responsavel_livre
              FROM help001.assuntos WHERE id = $1`,
           [atribuicao.assunto_id],
         )).rows[0];
 
-        if (assunto?.somente_gestor && novo.perfil_id !== 2) {
+        if (assunto?.somente_gestor && !novo.gestor) {
           throw erroHttp(400, "Este assunto só pode ser atribuído a gestores.");
         }
 
@@ -1707,6 +1783,196 @@ router.post("/:id/encaminhar", async (req, res, next) => {
       nova_atribuicao_id: resultado.novaAtribuicaoId,
       evento: resultado.evento,
     });
+  } catch (erro) {
+    tratarErro(erro, res, next);
+  }
+});
+
+// Quem pode incluir mais pessoas numa tarefa em aberto: um responsável atual,
+// quem criou, o administrador ou um perfil que enxerga todos os setores.
+function podeAtribuir(tarefa, destinos, usuario) {
+  if (["CANCELADA", "CONCLUIDA"].includes(tarefa.status)) return false;
+  if (usuario.perfil_id === PERFIL.ADMINISTRADOR || usuario.ve_todos_setores === true) return true;
+  if (Number(tarefa.criador_id) === Number(usuario.id)) return true;
+  return destinos.some((d) => d.responsaveis.some((r) =>
+    Number(r.usuario_id) === Number(usuario.id) &&
+    ["PENDENTE", "EM_ANDAMENTO", "CONCLUIDA"].includes(r.status)));
+}
+
+// PATCH /api/tarefas/:id/titulo  { "titulo": "..." }
+// Corrige o título (ex.: erro de digitação). Só quem criou ou o administrador.
+router.patch("/:id/titulo", async (req, res, next) => {
+  const tarefaId = idValido(req.params.id);
+  const titulo = typeof req.body?.titulo === "string"
+    ? req.body.titulo.replace(/\s+/g, " ").trim()
+    : "";
+  const usuario = req.usuarioAtual;
+
+  if (!tarefaId) return res.status(400).json({ erro: "ID inválido." });
+  if (!titulo || titulo.length > 180) {
+    return res.status(400).json({ erro: "Informe um título de até 180 caracteres." });
+  }
+
+  try {
+    const resultado = await emTransacao(async (client) => {
+      const tarefa = (await client.query(
+        `SELECT id, titulo, status, criador_id FROM help001.tarefas WHERE id = $1 FOR UPDATE`,
+        [tarefaId],
+      )).rows[0];
+      if (!tarefa || !(await podeVerTarefa(client, tarefaId, usuario))) {
+        throw erroHttp(404, "Tarefa não encontrada.");
+      }
+      if (Number(tarefa.criador_id) !== Number(usuario.id) &&
+          usuario.perfil_id !== PERFIL.ADMINISTRADOR) {
+        throw erroHttp(403, "Só quem criou a tarefa pode alterar o título.");
+      }
+      if (tarefa.status === "CANCELADA") throw erroHttp(409, "Esta tarefa foi cancelada.");
+      if (tarefa.titulo === titulo) return { alterado: false, titulo };
+
+      await client.query(`UPDATE help001.tarefas SET titulo = $2 WHERE id = $1`, [tarefaId, titulo]);
+      const evento = (await client.query(
+        `INSERT INTO help001.tarefa_historico (tarefa_id, autor_id, acao, detalhes)
+         VALUES ($1, $2, 'TITULO_ALTERADO', $3)
+         RETURNING id, acao, detalhes, criado_em`,
+        [tarefaId, usuario.id, `Alterou o título de "${tarefa.titulo}" para "${titulo}".`.slice(0, 1000)],
+      )).rows[0];
+      return { alterado: true, titulo, evento };
+    });
+
+    if (resultado.alterado) {
+      const ids = ((await envolvidos(pool, tarefaId))?.todos ?? []).map(Number).filter((id) => id !== usuario.id);
+      sse.enviar(ids, "tarefa-atualizada", { tarefa_id: tarefaId });
+    }
+    res.json(resultado);
+  } catch (erro) {
+    tratarErro(erro, res, next);
+  }
+});
+
+// POST /api/tarefas/:id/atribuir
+//   { "setor_id": 1, "assunto_id": 2 | null, "assunto_livre": "...", "usuario_ids": [..] }
+// Inclui pessoas de qualquer setor/assunto na tarefa, sem tirar ninguém
+// (diferente do encaminhar). As regras de quem pode receber são as da criação.
+router.post("/:id/atribuir", async (req, res, next) => {
+  const tarefaId = idValido(req.params.id);
+  const usuario = req.usuarioAtual;
+  if (!tarefaId) return res.status(400).json({ erro: "ID inválido." });
+
+  try {
+    const resultado = await emTransacao(async (client) => {
+      const tarefa = (await client.query(
+        `SELECT id, titulo, status, prioridade, criador_id
+           FROM help001.tarefas WHERE id = $1 FOR UPDATE`,
+        [tarefaId],
+      )).rows[0];
+      if (!tarefa || !(await podeVerTarefa(client, tarefaId, usuario))) {
+        throw erroHttp(404, "Tarefa não encontrada.");
+      }
+
+      const atuais = (await client.query(
+        `SELECT td.id AS destino_id, td.setor_id, td.assunto_id, td.assunto_livre,
+                ta.id AS atribuicao_id, ta.usuario_id, ta.status
+           FROM help001.tarefa_destinos td
+           LEFT JOIN help001.tarefa_atribuicoes ta ON ta.destino_id = td.id
+          WHERE td.tarefa_id = $1
+          FOR UPDATE OF td`,
+        [tarefaId],
+      )).rows;
+
+      const porDestino = [];
+      for (const linha of atuais) {
+        let d = porDestino.find((x) => x.destino_id === linha.destino_id);
+        if (!d) porDestino.push(d = { ...linha, responsaveis: [] });
+        if (linha.atribuicao_id != null) {
+          d.responsaveis.push({ usuario_id: linha.usuario_id, status: linha.status });
+        }
+      }
+      if (!podeAtribuir(tarefa, porDestino, usuario)) {
+        throw erroHttp(
+          ["CANCELADA", "CONCLUIDA"].includes(tarefa.status) ? 409 : 403,
+          ["CANCELADA", "CONCLUIDA"].includes(tarefa.status)
+            ? "Esta tarefa já foi encerrada."
+            : "Só um responsável, quem criou ou o administrador pode atribuir pessoas.",
+        );
+      }
+
+      const destino = await validarDestino(client, req.body);
+
+      // Ninguém fica duas vezes em aberto na mesma tarefa.
+      const jaTem = atuais.filter((l) =>
+        destino.usuarioIds.includes(Number(l.usuario_id)) &&
+        ["PENDENTE", "EM_ANDAMENTO"].includes(l.status));
+      if (jaTem.length) {
+        const nomes = (await client.query(
+          `SELECT string_agg(nome, ', ' ORDER BY nome) AS nomes FROM help001.usuarios WHERE id = ANY($1::bigint[])`,
+          [jaTem.map((l) => l.usuario_id)],
+        )).rows[0].nomes;
+        throw erroHttp(409, `Já está com esta tarefa em aberto: ${nomes}.`);
+      }
+
+      // Reaproveita o destino igual (mesmo setor e assunto) ou cria outro.
+      let destinoId = porDestino.find((d) =>
+        Number(d.setor_id) === destino.setorId &&
+        (destino.assuntoId
+          ? Number(d.assunto_id) === destino.assuntoId
+          : d.assunto_id == null &&
+            String(d.assunto_livre ?? "").toLowerCase() === String(destino.assuntoLivre).toLowerCase()),
+      )?.destino_id;
+
+      if (!destinoId) {
+        destinoId = (await client.query(
+          `INSERT INTO help001.tarefa_destinos (tarefa_id, setor_id, assunto_id, assunto_livre)
+           VALUES ($1, $2, $3, $4) RETURNING id`,
+          [tarefaId, destino.setorId, destino.assuntoId, destino.assuntoLivre],
+        )).rows[0].id;
+      }
+
+      for (const usuarioId of destino.usuarioIds) {
+        // A constraint atribuicao_unica: quem já esteve neste destino é reaberto.
+        await client.query(
+          `INSERT INTO help001.tarefa_atribuicoes (destino_id, usuario_id)
+           VALUES ($1, $2)
+           ON CONFLICT (destino_id, usuario_id) DO UPDATE
+              SET status = 'PENDENTE', atribuida_em = now(), aberta_em = NULL,
+                  alerta_gestor_em = NULL, prazo_urgente_excedido_em = NULL,
+                  planejado_para = NULL, concluida_em = NULL`,
+          [destinoId, usuarioId],
+        );
+      }
+
+      const info = (await client.query(
+        `SELECT (SELECT string_agg(nome, ', ' ORDER BY nome) FROM help001.usuarios
+                  WHERE id = ANY($1::bigint[])) AS nomes,
+                (SELECT nome FROM help001.setores WHERE id = $2) AS setor`,
+        [destino.usuarioIds, destino.setorId],
+      )).rows[0];
+
+      const evento = (await client.query(
+        `INSERT INTO help001.tarefa_historico (tarefa_id, autor_id, acao, detalhes)
+         VALUES ($1, $2, 'ATRIBUIDA', $3)
+         RETURNING id, acao, detalhes, criado_em`,
+        [tarefaId, usuario.id, `Atribuiu a tarefa a ${info.nomes} (${info.setor}).`.slice(0, 1000)],
+      )).rows[0];
+
+      return { tarefa, usuarioIds: destino.usuarioIds, evento, nomes: info.nomes };
+    });
+
+    const { tarefa } = resultado;
+    avisar(
+      resultado.usuarioIds.filter((id) => id !== usuario.id),
+      tarefa.prioridade === "URGENTE" ? "urgente-nova" : "tarefa-nova",
+      { tarefa_id: tarefaId, titulo: tarefa.titulo, prioridade: tarefa.prioridade, autor: usuario.nome },
+      {
+        tipo: tarefa.prioridade === "URGENTE" ? TIPO.URGENTE_NOVA : TIPO.TAREFA_NOVA,
+        tarefa_id: tarefaId,
+        mensagem: `#${tarefaId} — ${tarefa.titulo} (atribuída por ${usuario.nome})`,
+      },
+    );
+    const outros = ((await envolvidos(pool, tarefaId))?.todos ?? []).map(Number)
+      .filter((id) => id !== usuario.id && !resultado.usuarioIds.includes(id));
+    sse.enviar(outros, "tarefa-atualizada", { tarefa_id: tarefaId });
+
+    res.status(201).json({ evento: resultado.evento, nomes: resultado.nomes });
   } catch (erro) {
     tratarErro(erro, res, next);
   }

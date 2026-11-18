@@ -809,3 +809,18 @@ a.botao-secundario { text-decoration: none; }
 .admin-tabela th { text-transform: none; letter-spacing: 0; white-space: nowrap; }
 .admin-tabela th .cabecalho-ordenar span:first-child { overflow: visible; }
 .admin-tabela td.vazio-inline { padding: var(--esp-6); color: var(--texto-suave); text-align: center; }
+
+/* Administração > Perfis: opções do perfil */
+.opcao-perfil {
+  display: flex !important;
+  gap: var(--esp-3);
+  align-items: flex-start;
+  padding: var(--esp-3);
+  margin-top: var(--esp-2);
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--raio-p);
+  cursor: pointer;
+}
+.opcao-perfil input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.opcao-perfil span { display: grid; gap: 2px; }
+.opcao-perfil small { color: var(--texto-suave); font-weight: 400; }

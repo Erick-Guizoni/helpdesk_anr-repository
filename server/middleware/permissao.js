@@ -4,6 +4,7 @@ const { PERFIL } = require('./auth');
 //   - quem criou;
 //   - quem tem ou já teve atribuição nela;
 //   - o gestor do setor de algum destino da tarefa;
+//   - perfil que enxerga todos os setores (ex.: GESTORES GERAL);
 //   - o administrador.
 // db pode ser o pool ou um client dentro de uma transação.
 async function podeVerTarefa(db, tarefaId, usuario) {
@@ -15,6 +16,7 @@ async function podeVerTarefa(db, tarefaId, usuario) {
           AND (
             t.criador_id = $2
             OR $3::int = ${PERFIL.ADMINISTRADOR}
+            OR $5::boolean
             OR EXISTS (
               SELECT 1
                 FROM help001.tarefa_destinos td
@@ -28,7 +30,7 @@ async function podeVerTarefa(db, tarefaId, usuario) {
             ))
           )
      ) AS pode`,
-    [tarefaId, usuario.id, usuario.perfil_id, usuario.setor_id]
+    [tarefaId, usuario.id, usuario.perfil_id, usuario.setor_id, usuario.ve_todos_setores === true]
   );
 
   return rows[0].pode;
@@ -39,6 +41,7 @@ async function podeVerTarefa(db, tarefaId, usuario) {
 function podeEncaminhar(usuario, atribuicao) {
   if (!['PENDENTE', 'EM_ANDAMENTO'].includes(atribuicao.status)) return false;
   if (usuario.perfil_id === PERFIL.ADMINISTRADOR) return true;
+  if (usuario.ve_todos_setores === true) return true;
   if (atribuicao.usuario_id === usuario.id) return true;
   return usuario.perfil_id === PERFIL.GESTOR &&
     atribuicao.setor_id === usuario.setor_id;

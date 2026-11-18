@@ -279,8 +279,9 @@ async function processar(recorrenciaId, hoje) {
 
         if (ultima.vencimento) {
           // O vencimento anda pela frequência a partir do vencimento ANTERIOR
-          // (venceu 10/11, mensal → 10/12). Se ela foi concluída tão tarde que
-          // o próximo já passou, pula até o primeiro que ainda não venceu.
+          // (venceu 10/11, mensal → 10/12). A próxima sempre vence DEPOIS do dia
+          // em que a anterior foi finalizada: diária concluída em 17/11 vence
+          // 18/11; se ela foi concluída com atraso, pula as datas que já passaram.
           // A data inicial anda junto, o mesmo número de vezes.
           const modelo = (await client.query(
             `SELECT to_char(vencimento, 'YYYY-MM-DD') AS vencimento,
@@ -296,15 +297,17 @@ async function processar(recorrenciaId, hoje) {
           do {
             vencimento = proximaData(vencimento, r.frequencia, r.intervalo, diaVenc);
             if (inicio) inicio = proximaData(inicio, r.frequencia, r.intervalo, diaIni);
-          } while (vencimento < hoje);
+          } while (vencimento <= hoje);
 
           datas = { vencimento, data_inicio: inicio && inicio > vencimento ? vencimento : inicio };
           referencia = vencimento;
           proxima = vencimento;
         } else {
-          // Sem vencimento: a nova nasce hoje.
-          referencia = hoje;
-          proxima = proximaData(hoje, r.frequencia, r.intervalo, r.dia_mes);
+          // Sem vencimento: a nova começa no próximo dia da série depois de
+          // hoje (diária concluída em 17/11 começa em 18/11).
+          referencia = proximaData(hoje, r.frequencia, r.intervalo, r.dia_mes);
+          datas = { vencimento: null, data_inicio: referencia };
+          proxima = referencia;
         }
       }
     }

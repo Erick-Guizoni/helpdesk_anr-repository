@@ -30,18 +30,19 @@ const ATRIBUICAO_URGENTE_ABERTA = `
 // Quem aparece na aba Urgentes de cada pessoa:
 //   - as próprias atribuições urgentes em aberto;
 //   - para gestor, também as do pessoal do seu setor;
-//   - para administrador, todas.
+//   - para administrador e perfis que enxergam todos os setores, todas.
 function filtroVisibilidade(primeiroParametro) {
   const p = (n) => `$${primeiroParametro + n}`;
   return `(
       ta.usuario_id = ${p(0)}
    OR ${p(1)}::int = ${PERFIL.ADMINISTRADOR}
+   OR ${p(3)}::boolean
    OR (${p(1)}::int = ${PERFIL.GESTOR} AND responsavel.setor_id = ${p(2)})
   )`;
 }
 
 function parametrosVisibilidade(usuario) {
-  return [usuario.id, usuario.perfil_id, usuario.setor_id];
+  return [usuario.id, usuario.perfil_id, usuario.setor_id, usuario.ve_todos_setores === true];
 }
 
 async function listarUrgentes(usuario) {
@@ -133,11 +134,18 @@ async function marcarVencidas(client, coluna, desde, minutos) {
   return rows;
 }
 
+// Quem é avisado das urgentes paradas: só quem é do MESMO setor do
+// responsável e tem perfil GESTOR ou um perfil que enxerga todos os setores
+// (ex.: GESTORES GERAL). Um GESTORES GERAL do Financeiro recebe só os alertas
+// do Financeiro; o de TI, só os da TI.
 async function gestoresDoSetor(client, setorId, exceto) {
   const { rows } = await client.query(
-    `SELECT id FROM help001.usuarios
-      WHERE setor_id = $1 AND perfil_id = $2 AND ativo = true AND id <> $3`,
-    [setorId, PERFIL.GESTOR, exceto]
+    `SELECT u.id FROM help001.usuarios u
+       JOIN help001.usuario_acesso p ON p.usuario_id = u.id
+      WHERE u.ativo = true AND u.id <> $2
+        AND u.setor_id = $1
+        AND (p.eh_gestor OR p.ve_todos_setores)`,
+    [setorId, exceto]
   );
   return rows.map((linha) => linha.id);
 }

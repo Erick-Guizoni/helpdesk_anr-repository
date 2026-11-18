@@ -113,7 +113,8 @@ scripts/                   migrar, criar-admin e scripts do Windows
 
 - **Urgente** é uma tarefa com prioridade URGENTE. Quem recebe ouve um bipe
   forte na hora. Se em 2 minutos da chegada ela não foi resolvida (aberta ou
-  não), o gestor do setor do responsável recebe aviso com bipe próprio. Depois
+  não), recebe aviso com bipe próprio só quem é do setor do responsável e tem
+  perfil GESTOR ou GESTORES GERAL (cada um só dos alertas do seu setor). Depois
   de aberta, o responsável tem 5 minutos; passou disso, o prazo fica excedido.
 - **Sino de notificações**: tudo o que chega (tarefa nova, urgente, resposta,
   tarefa concluída, reunião, alertas de urgência) fica gravado e aparece no
@@ -144,12 +145,38 @@ scripts/                   migrar, criar-admin e scripts do Windows
   o alerta de urgência dele).
 - **Banco**: o servidor aplica sozinho as migrações pendentes ao iniciar.
 - **Recorrência "ao concluir"**: a próxima nasce com o vencimento anterior
-  avançado pela frequência (venceu 10/11, mensal → 10/12).
+  avançado pela frequência (venceu 10/11, mensal → 10/12), sempre DEPOIS do
+  dia em que foi finalizada (diária finalizada em 17/11 → próxima 18/11). Sem
+  vencimento, a próxima começa no próximo dia/semana/mês a partir de hoje.
 - **Atrasada** é outra coisa: o vencimento passou.
 - **Quadro "Atribuídas a mim"**: arrastar muda só o planejamento de quem
   recebeu; o vencimento do criador não muda e a mudança vai para o histórico.
 - **Quem vê uma tarefa**: quem criou, quem recebeu (ou recebeu e repassou),
-  o gestor do setor de algum destino e o administrador.
+  o gestor do setor de algum destino, o administrador e perfis com "vê todos
+  os setores".
+- **Perfis** (Administração > Perfis): ADMINISTRADOR e GESTOR têm regras
+  próprias. Os outros podem ter duas opções: "Vê todos os setores" (Consulta,
+  Urgentes de todos os setores) e "Recebe de qualquer
+  assunto" (aparece como responsável em todo setor/assunto, inclusive os só de
+  gestores). O perfil GESTORES GERAL já vem com as duas.
+- **Vários perfis por usuário**: no cadastro do usuário há o perfil principal
+  e os "Perfis adicionais" (ex.: João = GESTOR + ADMINISTRADOR + GESTORES
+  GERAL). A pessoa soma o que todos os perfis permitem: é administrador se
+  algum perfil for ADMINISTRADOR, gestor do próprio setor se algum for GESTOR,
+  e herda as opções dos perfis coringa.
+- **Editar título**: o lápis ao lado do título aparece só para quem criou a
+  tarefa (e o administrador). A troca vai para o histórico (de/para).
+- **Atribuir pessoas**: no detalhe, "+ Atribuir pessoas" inclui gente de
+  qualquer setor/assunto sem tirar ninguém (diferente do Encaminhar). Podem
+  usar: responsáveis, quem criou, administrador e perfis que veem todos os
+  setores. Vale para tarefa em aberto; as regras de quem pode receber são as
+  mesmas da criação.
+- **Finalizar com mais de um responsável**: pergunta "Finalizar só a minha
+  parte" (os outros continuam) ou "Finalizar para todos" (as partes em aberto
+  ficam concluídas, o histórico diz quem finalizou e os demais recebem aviso).
+- **Print na descrição**: Ctrl+V de uma imagem no campo Descrição (criar
+  tarefa) vira anexo e deixa a marca [imagem: print-1.png] no texto; o detalhe
+  mostra a imagem no lugar da marca (clique abre em tamanho real).
 - **Encaminhar**: a atribuição antiga vira ENCAMINHADA e o novo responsável
   precisa ser do mesmo setor e estar habilitado para o assunto.
 - **Recorrência**: a tarefa criada é a 1ª ocorrência. "Na data" cria a

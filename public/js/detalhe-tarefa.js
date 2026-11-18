@@ -11,6 +11,7 @@ import {
 } from '/js/ui.js';
 import { atualizarContadores, aoAtualizar } from '/js/eventos.js';
 import { ativarMencoes, textoComMencoes } from '/js/mencoes.js';
+import { perguntarFinalizacao } from '/js/finalizar.js';
 
 const LIMITE_ANEXO = 25 * 1024 * 1024;
 
@@ -22,7 +23,8 @@ function fraseDoEvento({ acao, detalhes }) {
     case 'CRIADA': return 'criou a tarefa';
     case 'ATRIBUICAO_ABERTA': return 'abriu a tarefa';
     case 'ATRIBUICAO_INICIADA': return 'iniciou o atendimento';
-    case 'ATRIBUICAO_CONCLUIDA': return 'finalizou sua parte';
+    case 'ATRIBUICAO_CONCLUIDA':
+      return /para todos/i.test(detalhes ?? '') ? minuscula(detalhes).replace(/\.$/, '') : 'finalizou sua parte';
     case 'ALERTA_GESTOR': return 'avisou o gestor: 2 minutos sem solução';
     case 'PRAZO_URGENTE_EXCEDIDO': return 'marcou o prazo de 5 minutos como excedido';
     case 'PLANEJAMENTO_ALTERADO': {
@@ -41,6 +43,27 @@ function textoDescricao(html) {
   const conversor = document.createElement('textarea');
   conversor.innerHTML = String(html || '').replace(/<br\s*\/?>/gi, '\n');
   return conversor.value.trim();
+}
+
+// Troca as marcas [imagem: nome] (prints colados na criação) pela imagem anexada.
+function descricaoComImagens(texto, arquivos) {
+  const imagens = new Map();
+  for (const a of arquivos) if (String(a.mime).startsWith('image/')) imagens.set(a.nome_original, a);
+  const partes = [];
+  let ultimo = 0;
+  for (const achado of texto.matchAll(/\[imagem: ([^\]\n]{1,200})\]/g)) {
+    const anexo = imagens.get(achado[1].trim());
+    if (!anexo) continue;
+    if (achado.index > ultimo) partes.push(texto.slice(ultimo, achado.index));
+    partes.push(elemento('a', {
+      classe: 'descricao-imagem',
+      attrs: { href: `/api/anexos/${anexo.id}`, target: '_blank', rel: 'noopener', title: 'Abrir em tamanho real' }
+    }, elemento('img', { attrs: { src: `/api/anexos/${anexo.id}`, alt: anexo.nome_original, loading: 'lazy' } })));
+    ultimo = achado.index + achado[0].length;
+    if (texto[ultimo] === '\n') ultimo++;
+  }
+  if (ultimo < texto.length) partes.push(texto.slice(ultimo));
+  return partes;
 }
 
 function campoMeta(rotulo, valor, classe = '') {
@@ -73,9 +96,12 @@ async function abrirEncaminhar({ tarefaId, destino, pessoa, aoConcluir }) {
   // usuarios vem uma linha por (usuário, assunto vinculado).
   const elegiveis = new Map();
   for (const u of usuarios) {
-    if (u.setor_id !== destino.setor_id || u.id === pessoa.usuario_id) continue;
-    if (assunto?.somente_gestor && u.perfil_id !== 2) continue;
-    if (exigeVinculo && u.assunto_id !== assunto.id) continue;
+    if (u.id === pessoa.usuario_id) continue;
+    if (!u.coringa) {
+      if (u.setor_id !== destino.setor_id) continue;
+      if (assunto?.somente_gestor && !u.gestor) continue;
+      if (exigeVinculo && u.assunto_id !== assunto.id) continue;
+    }
     elegiveis.set(u.id, u.nome);
   }
 
@@ -136,6 +162,104 @@ async function abrirEncaminhar({ tarefaId, destino, pessoa, aoConcluir }) {
 
   dialog.showModal();
   select.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Atribuir pessoas: inclui gente de qualquer setor/assunto sem tirar ninguém.
+// Usa o mesmo seletor de destino da criação (setor → assunto → chips).
+// ---------------------------------------------------------------------------
+async function abrirAtribuir({ tarefa, ocupados, aoConcluir }) {
+  const { criarDestino, catalogo: catalogoCriacao } = await import('/js/criar-tarefa.js');
+  const dados = await catalogoCriacao();
+
+  const dialog = elemento('dialog', { classe: 'modal-pequeno modal-atribuir' });
+  const destino = criarDestino(dados, 1, () => {}, ocupados);
+  destino.querySelector('legend')?.remove();
+  const erro = elemento('p', { classe: 'detalhe-erro', attrs: { role: 'alert' } });
+  const cancelar = elemento('button', { classe: 'botao-secundario', texto: 'Cancelar', attrs: { type: 'button' } });
+  const confirmar = elemento('button', { classe: 'botao-acao', texto: 'Atribuir', attrs: { type: 'submit' } });
+
+  const form = elemento('form', {},
+    elemento('h2', { texto: 'Atribuir pessoas' }),
+    elemento('p', {
+      classe: 'modal-dica',
+      texto: `#${tarefa.id} — ${tarefa.titulo}. Quem já está na tarefa continua; as pessoas escolhidas entram junto.`
+    }),
+    destino, erro,
+    elemento('div', { classe: 'modal-acoes' }, cancelar, confirmar));
+
+  dialog.append(form);
+  document.body.append(dialog);
+  dialog.addEventListener('close', () => dialog.remove());
+  cancelar.addEventListener('click', () => dialog.close());
+
+  form.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    erro.textContent = '';
+    let corpo;
+    try {
+      corpo = destino.lerDestino();
+    } catch (falha) {
+      erro.textContent = falha.message.replace(/^Destino 1: /, '');
+      return;
+    }
+    confirmar.disabled = true;
+    try {
+      const { nomes } = await requisitar(`/api/tarefas/${tarefa.id}/atribuir`, {
+        method: 'POST', body: JSON.stringify(corpo)
+      });
+      dialog.close();
+      toast('Pessoas atribuídas', { tipo: 'sucesso', detalhe: nomes });
+      aoConcluir();
+    } catch (falha) {
+      erro.textContent = falha.message;
+      confirmar.disabled = false;
+    }
+  });
+
+  dialog.showModal();
+  destino.querySelector('select')?.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Editar o título (só quem criou): troca o h2 por um campo no lugar.
+// ---------------------------------------------------------------------------
+function editarTitulo({ tarefa, titulo, aoSalvar }) {
+  const entrada = elemento('input', {
+    classe: 'titulo-edicao',
+    attrs: { value: tarefa.titulo, maxlength: '180', 'aria-label': 'Título da tarefa' }
+  });
+  const salvar = elemento('button', { classe: 'botao-acao', texto: 'Salvar', attrs: { type: 'submit' } });
+  const cancelar = elemento('button', { classe: 'botao-secundario', texto: 'Cancelar', attrs: { type: 'button' } });
+  const form = elemento('form', { classe: 'form-titulo' },
+    elemento('span', { classe: 'titulo-numero', texto: `#${tarefa.id}` }), entrada, salvar, cancelar);
+
+  const desfazer = () => { form.replaceWith(titulo); };
+  cancelar.addEventListener('click', desfazer);
+  entrada.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); desfazer(); } });
+
+  form.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const novo = entrada.value.replace(/\s+/g, ' ').trim();
+    if (!novo) return entrada.focus();
+    if (novo === tarefa.titulo) return desfazer();
+    salvar.disabled = true;
+    try {
+      await requisitar(`/api/tarefas/${tarefa.id}/titulo`, {
+        method: 'PATCH', body: JSON.stringify({ titulo: novo })
+      });
+      form.replaceWith(titulo);
+      toast('Título alterado', { tipo: 'sucesso', detalhe: novo });
+      aoSalvar();
+    } catch (falha) {
+      toast('Título não alterado', { tipo: 'erro', detalhe: falha.message });
+      salvar.disabled = false;
+    }
+  });
+
+  titulo.replaceWith(form);
+  entrada.focus();
+  entrada.select();
 }
 
 // ---------------------------------------------------------------------------
@@ -201,9 +325,15 @@ export async function abrirDetalheTarefa(id, { aoFechar } = {}) {
     attrs: { type: 'button', 'aria-label': 'Fechar detalhes da tarefa' }
   });
 
+  const lapis = elemento('button', {
+    classe: 'botao-lapis', texto: '✎',
+    attrs: { type: 'button', hidden: true, title: 'Editar título', 'aria-label': 'Editar título' }
+  });
+  const linhaTitulo = elemento('div', { classe: 'detalhe-linha-titulo' }, titulo, lapis);
+
   const topo = elemento('header', { classe: 'detalhe-topo' },
     elemento('div', { classe: 'detalhe-cabecalho' },
-      selosTopo, titulo),
+      selosTopo, linhaTitulo),
     acoesTopo, fechar);
 
   const corpo = elemento('div', {
@@ -287,6 +417,16 @@ export async function abrirDetalheTarefa(id, { aoFechar } = {}) {
 
     // ---------- Topo ----------
     titulo.textContent = `#${tarefa.id} — ${tarefa.titulo}`;
+    lapis.hidden = !permissoes?.pode_editar_titulo;
+    lapis.onclick = () => {
+      if (!titulo.isConnected) return;
+      lapis.hidden = true;
+      editarTitulo({ tarefa, titulo, aoSalvar: recarregar });
+      // Ao cancelar, o título volta e o lápis reaparece.
+      new MutationObserver((_, obs) => {
+        if (titulo.isConnected) { lapis.hidden = !permissoes?.pode_editar_titulo; obs.disconnect(); }
+      }).observe(linhaTitulo, { childList: true });
+    };
     selosTopo.replaceChildren(
       ...(tarefa.prioridade === 'URGENTE' ? [seloUrgente()] : []),
       seloStatus(tarefa.status));
@@ -305,13 +445,27 @@ export async function abrirDetalheTarefa(id, { aoFechar } = {}) {
         attrs: { type: 'button' }
       });
       botao.addEventListener('click', async () => {
-        if (!iniciar && !confirm('Finalizar sua atribuição? Ela não poderá ser reaberta.')) return;
+        // Com outros responsáveis em aberto: só a minha parte ou para todos.
+        let escopo = 'MINHA';
+        if (!iniciar) {
+          const outros = destinos.flatMap((d) => d.responsaveis)
+            .filter((p) => p.atribuicao_id !== minha.atribuicao_id && ['PENDENTE', 'EM_ANDAMENTO'].includes(p.status));
+          escopo = await perguntarFinalizacao({
+            tarefa: `#${tarefa.id} — ${tarefa.titulo}`,
+            outros: outros.length,
+            nomes: [...new Set(outros.map((p) => p.nome))]
+          });
+          if (!escopo) return;
+        }
         botao.disabled = true;
         try {
           await requisitar(
             `/api/tarefas/${tarefa.id}/atribuicoes/${minha.atribuicao_id}/status`,
-            { method: 'PATCH', body: JSON.stringify({ status: iniciar ? 'EM_ANDAMENTO' : 'CONCLUIDA' }) });
-          if (!iniciar) toast('Tarefa finalizada', { tipo: 'sucesso', detalhe: `#${tarefa.id}` });
+            { method: 'PATCH', body: JSON.stringify(iniciar ? { status: 'EM_ANDAMENTO' } : { status: 'CONCLUIDA', escopo }) });
+          if (!iniciar) {
+            toast(escopo === 'TODOS' ? 'Tarefa finalizada para todos' : 'Sua parte foi finalizada',
+              { tipo: 'sucesso', detalhe: `#${tarefa.id}` });
+          }
           await recarregar();
         } catch (erro) {
           toast('Não foi possível atualizar', { tipo: 'erro', detalhe: erro.message });
@@ -350,10 +504,9 @@ export async function abrirDetalheTarefa(id, { aoFechar } = {}) {
     // ---------- Descrição ----------
     const textoDesc = textoDescricao(tarefa.descricao_html);
     const descricao = painel('Descrição',
-      elemento('p', {
-        classe: textoDesc ? 'detalhe-texto' : 'detalhe-texto vazio-inline',
-        texto: textoDesc || 'Sem descrição.'
-      }));
+      textoDesc
+        ? elemento('div', { classe: 'detalhe-texto' }, ...descricaoComImagens(textoDesc, arquivos))
+        : elemento('p', { classe: 'detalhe-texto vazio-inline', texto: 'Sem descrição.' }));
 
     // ---------- Conversa: respostas + histórico, em ordem de tempo ----------
     const linhaTempo = [
@@ -449,7 +602,20 @@ export async function abrirDetalheTarefa(id, { aoFechar } = {}) {
               linha.append(botao);
             }
             return linha;
-          })))));
+          })))),
+      permissoes?.pode_atribuir ? (() => {
+        const botao = elemento('button', {
+          classe: 'link-acao', texto: '+ Atribuir pessoas',
+          attrs: { type: 'button', title: 'Incluir pessoas de qualquer setor nesta tarefa' }
+        });
+        // Quem já está com a tarefa em aberto não aparece para escolher.
+        const ocupados = new Set(destinos.flatMap((d) => d.responsaveis)
+          .filter((r) => ['PENDENTE', 'EM_ANDAMENTO'].includes(r.status))
+          .map((r) => Number(r.usuario_id)));
+        botao.addEventListener('click', () => abrirAtribuir({ tarefa, ocupados, aoConcluir: recarregar })
+          .catch((erro) => toast('Erro', { tipo: 'erro', detalhe: erro.message })));
+        return botao;
+      })() : null);
 
     // ---------- Checklist (várias, com nome) ----------
     // Itens sem grupo formam a checklist padrão; cada grupo é uma checklist

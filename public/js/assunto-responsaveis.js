@@ -98,7 +98,7 @@ export async function carregarResponsaveisAssuntos(conteudo) {
 
     const candidatos = dados.usuarios.filter((usuario) =>
       usuario.setor_id === assunto.setor_id &&
-      (!assunto.somente_gestor || usuario.perfil_id === 2)
+      (!assunto.somente_gestor || usuario.gestor)
     );
 
     const selecionados = new Set(

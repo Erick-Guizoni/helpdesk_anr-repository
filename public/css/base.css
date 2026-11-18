@@ -842,3 +842,17 @@ input[type=time]::-webkit-calendar-picker-indicator:hover { background-color: rg
   padding: 6px 10px;
   border-radius: var(--raio-p);
 }
+
+/* Perfis adicionais no cadastro de usuário */
+.admin-perfis-extras {
+  margin: 0; padding: var(--esp-2) var(--esp-3) var(--esp-3);
+  border: 1px solid rgb(255 255 255 / .15); border-radius: var(--raio-p);
+}
+.admin-perfis-extras legend { padding: 0 6px; font-weight: 600; }
+.admin-perfis-extras .admin-dica { margin: 0 0 var(--esp-2); font-size: .82rem; opacity: .75; }
+#admin-perfis-extras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.admin-dialog label.opcao-extra {
+  display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: .9rem; cursor: pointer;
+}
+.admin-dialog label.opcao-extra[hidden] { display: none; }
+.admin-dialog .opcao-extra input { width: 16px; height: 16px; min-height: 0; padding: 0; flex: none; accent-color: #2563eb; }

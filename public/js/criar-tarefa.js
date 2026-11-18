@@ -13,7 +13,7 @@ const LIMITE_ANEXO = 25 * 1024 * 1024;
 
 let catalogoCache = null;
 
-async function catalogo() {
+export async function catalogo() {
   catalogoCache ??= await requisitar('/api/tarefas/catalogo');
   return catalogoCache;
 }
@@ -31,18 +31,21 @@ function opcoes(select, itens, vazio) {
 
 // Quem pode receber: mesmo setor; se o assunto é só de gestores, só gestores;
 // se o assunto exige vínculo, só quem está vinculado a ele.
+// Perfil coringa (ex.: GESTORES GERAL) aparece em qualquer setor e assunto.
 function elegiveis({ usuarios }, setorId, assunto) {
   const mapa = new Map();
   for (const u of usuarios) {
-    if (u.setor_id !== setorId) continue;
-    if (assunto?.somente_gestor && u.perfil_id !== 2) continue;
-    if (assunto && !assunto.permite_responsavel_livre && u.assunto_id !== assunto.id) continue;
+    if (!u.coringa) {
+      if (u.setor_id !== setorId) continue;
+      if (assunto?.somente_gestor && !u.gestor) continue;
+      if (assunto && !assunto.permite_responsavel_livre && u.assunto_id !== assunto.id) continue;
+    }
     mapa.set(u.id, u.nome);
   }
   return [...mapa].map(([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome));
 }
 
-function criarDestino(dados, numero, aoRemover) {
+export function criarDestino(dados, numero, aoRemover, ignorar = new Set()) {
   const setor = elemento('select', { attrs: { required: true, 'aria-label': 'Setor' } });
   const assunto = elemento('select', { attrs: { required: true, disabled: true, 'aria-label': 'Assunto' } });
   const assuntoLivre = elemento('input', {
@@ -85,7 +88,7 @@ function criarDestino(dados, numero, aoRemover) {
       return;
     }
 
-    const pessoas = elegiveis(dados, setorId, atual);
+    const pessoas = elegiveis(dados, setorId, atual).filter((p) => !ignorar.has(p.id));
     for (const id of [...escolhidos]) {
       if (!pessoas.some((p) => p.id === id)) escolhidos.delete(id);
     }
@@ -266,7 +269,7 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
 
   // ---------- Coluna direita ----------
   const descricao = elemento('textarea', {
-    attrs: { rows: '7', maxlength: '20000', placeholder: 'Descreva o que precisa ser feito' }
+    attrs: { rows: '7', maxlength: '20000', placeholder: 'Descreva o que precisa ser feito. Prints podem ser colados aqui (Ctrl+V).' }
   });
 
   // ---------- Checklists ----------
@@ -369,11 +372,54 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
   function desenharArquivos() {
     listaArquivos.replaceChildren(...arquivos.map((arquivo, i) => {
       const remover = elemento('button', { texto: '×', attrs: { type: 'button', 'aria-label': `Remover ${arquivo.name}` } });
-      remover.addEventListener('click', () => { arquivos.splice(i, 1); desenharArquivos(); });
-      return elemento('li', {}, elemento('span', { texto: arquivo.name }),
+      remover.addEventListener('click', () => {
+        arquivos.splice(i, 1);
+        // Tira da descrição a marca do print removido.
+        descricao.value = descricao.value.split(`[imagem: ${arquivo.name}]\n`).join('')
+          .split(`[imagem: ${arquivo.name}]`).join('');
+        desenharArquivos();
+      });
+      const miniatura = arquivo.type.startsWith('image/')
+        ? elemento('img', { classe: 'miniatura-anexo', attrs: { src: URL.createObjectURL(arquivo), alt: '' } })
+        : null;
+      return elemento('li', {}, miniatura, elemento('span', { texto: arquivo.name }),
         elemento('small', { texto: formatarTamanho(arquivo.size) }), remover);
     }));
   }
+
+  // ---------- Colar imagem (print) na descrição ----------
+  // A imagem vira um anexo e no texto fica uma marca [imagem: print-N.png];
+  // o detalhe da tarefa troca a marca pela imagem.
+  let prints = 0;
+  descricao.addEventListener('paste', (evento) => {
+    const imagens = [...(evento.clipboardData?.items ?? [])]
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (!imagens.length) return;
+    evento.preventDefault();
+
+    const marcas = [];
+    for (const imagem of imagens) {
+      if (imagem.size > LIMITE_ANEXO) {
+        toast('Imagem grande demais', { tipo: 'erro', detalhe: 'A imagem colada passa de 25 MB.' });
+        continue;
+      }
+      const extensao = (imagem.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      const nome = `print-${++prints}.${extensao}`;
+      arquivos.push(new File([imagem], nome, { type: imagem.type }));
+      marcas.push(`[imagem: ${nome}]`);
+    }
+    if (!marcas.length) return;
+
+    const inicio = descricao.selectionStart;
+    const fim = descricao.selectionEnd;
+    const antes = descricao.value.slice(0, inicio);
+    const texto = (antes && !antes.endsWith('\n') ? '\n' : '') + marcas.join('\n') + '\n';
+    descricao.setRangeText(texto, inicio, fim, 'end');
+    descricao.dispatchEvent(new Event('input', { bubbles: true }));
+    desenharArquivos();
+  });
 
   seletor.addEventListener('change', () => {
     for (const arquivo of seletor.files) {

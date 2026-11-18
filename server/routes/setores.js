@@ -31,12 +31,12 @@ router.get('/', async (req, res, next) => {
               (SELECT COUNT(*) FROM help001.usuarios u
                 WHERE u.setor_id = s.id AND u.ativo) AS usuarios_ativos,
               (SELECT COUNT(*) FROM help001.usuarios u
-                WHERE u.setor_id = s.id AND u.ativo AND u.perfil_id = $1) AS gestores,
+                 JOIN help001.usuario_acesso x ON x.usuario_id = u.id
+                WHERE u.setor_id = s.id AND u.ativo AND x.eh_gestor) AS gestores,
               (SELECT COUNT(*) FROM help001.assuntos a
                 WHERE a.setor_id = s.id AND a.ativo) AS assuntos
          FROM help001.setores s
-        ORDER BY s.ativo DESC, s.nome`,
-      [PERFIL.GESTOR]
+        ORDER BY s.ativo DESC, s.nome`
     );
     res.json({ setores: rows });
   } catch (erro) {
