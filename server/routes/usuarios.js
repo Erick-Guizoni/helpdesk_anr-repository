@@ -324,6 +324,36 @@ router.post('/:id/resetar-senha', async (req, res, next) => {
   }
 });
 
+// Desconectar de todos os aparelhos: apaga as sessões abertas do usuário
+// (ele precisa entrar de novo em todo computador/celular). Se for o próprio
+// administrador, mantém só a sessão deste navegador.
+router.post('/:id/desconectar', async (req, res, next) => {
+  try {
+    const id = inteiro(req.params.id);
+    if (!id) {
+      return res.status(400).json({ erro: 'ID inválido.' });
+    }
+    const existe = await pool.query('SELECT 1 FROM help001.usuarios WHERE id = $1', [id]);
+    if (!existe.rows.length) {
+      return res.status(404).json({ erro: 'Usuário não encontrado.' });
+    }
+    const { rowCount } = await pool.query(
+      `DELETE FROM help001.session
+        WHERE sess->>'usuarioId' = $1::text
+          AND sid <> $2`,
+      [id, id === req.usuarioAtual.id ? req.sessionID : '']
+    );
+    res.json({
+      desconectadas: rowCount,
+      mensagem: rowCount
+        ? `${rowCount} ${rowCount === 1 ? 'sessão encerrada' : 'sessões encerradas'}.`
+        : 'Nenhuma outra sessão aberta.'
+    });
+  } catch (erro) {
+    next(erro);
+  }
+});
+
 // Configuração de responsáveis por assunto.
 // A seleção é sempre validada no servidor; não depende das opções exibidas na tela.
 

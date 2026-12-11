@@ -165,11 +165,51 @@ router.get('/:id', async (req, res, next) => {
   try {
     const reuniao = await buscarReuniao(pool, id, req.usuarioAtual);
     if (!reuniao) return res.status(404).json({ erro: 'Reunião não encontrada.' });
-    res.json({ reuniao });
+    const { rows: alteracoes } = await pool.query(
+      `SELECT a.id, a.detalhes, a.criado_em, u.nome AS autor
+         FROM help001.reuniao_alteracoes a
+         JOIN help001.usuarios u ON u.id = a.autor_id
+        WHERE a.reuniao_id = $1
+        ORDER BY a.criado_em DESC, a.id DESC`,
+      [id]
+    );
+    res.json({ reuniao: { ...reuniao, alteracoes } });
   } catch (erro) {
     next(erro);
   }
 });
+
+// Lê e valida o formulário de agendar/editar. Devolve { dados } ou { erro }.
+function lerFormulario(body) {
+  const dados = {
+    titulo: texto(body?.titulo, 180),
+    descricao: texto(body?.descricao, 5000),
+    link: texto(body?.link, 500),
+    responsavelId: idValido(body?.responsavel_id),
+    data: dataValida(body?.data),
+    horaInicio: horaValida(body?.hora_inicio),
+    horaFim: body?.hora_fim ? horaValida(body.hora_fim) : null,
+    participantes: Array.isArray(body?.participantes)
+      ? [...new Set(body.participantes.map(Number))]
+      : []
+  };
+
+  const erros = [];
+  if (!dados.titulo) erros.push('informe o motivo');
+  if (!dados.responsavelId) erros.push('escolha o responsável');
+  if (!dados.data || !dados.horaInicio) erros.push('informe data e horário');
+  if (body?.hora_fim && !dados.horaFim) erros.push('horário de término inválido');
+  if (dados.horaFim && dados.horaInicio && dados.horaFim <= dados.horaInicio) {
+    erros.push('o término precisa ser depois do início');
+  }
+  if (dados.link && !/^https?:\/\/\S+$/i.test(dados.link)) {
+    erros.push('o link precisa começar com http:// ou https://');
+  }
+  if (dados.participantes.length > 100 || dados.participantes.some((id) => !idValido(id))) {
+    erros.push('lista de colaboradores inválida');
+  }
+  return erros.length ? { erro: `Confira: ${erros.join('; ')}.` } : { dados };
+}
 
 /*
   POST /api/reunioes
@@ -186,31 +226,9 @@ router.get('/:id', async (req, res, next) => {
 */
 router.post('/', async (req, res, next) => {
   const u = req.usuarioAtual;
-  const titulo = texto(req.body?.titulo, 180);
-  const descricao = texto(req.body?.descricao, 5000);
-  const link = texto(req.body?.link, 500);
-  const responsavelId = idValido(req.body?.responsavel_id);
-  const data = dataValida(req.body?.data);
-  const horaInicio = horaValida(req.body?.hora_inicio);
-  const horaFim = req.body?.hora_fim ? horaValida(req.body.hora_fim) : null;
-  const participantes = Array.isArray(req.body?.participantes)
-    ? [...new Set(req.body.participantes.map(Number))]
-    : [];
-
-  const erros = [];
-  if (!titulo) erros.push('informe o motivo');
-  if (!responsavelId) erros.push('escolha o responsável');
-  if (!data || !horaInicio) erros.push('informe data e horário');
-  if (req.body?.hora_fim && !horaFim) erros.push('horário de término inválido');
-  if (horaFim && horaInicio && horaFim <= horaInicio) erros.push('o término precisa ser depois do início');
-  if (link && !/^https?:\/\/\S+$/i.test(link)) erros.push('o link precisa começar com http:// ou https://');
-  if (participantes.length > 100 || participantes.some((id) => !idValido(id))) {
-    erros.push('lista de colaboradores inválida');
-  }
-
-  if (erros.length) {
-    return res.status(400).json({ erro: `Confira: ${erros.join('; ')}.` });
-  }
+  const { dados, erro } = lerFormulario(req.body);
+  if (erro) return res.status(400).json({ erro });
+  const { titulo, descricao, link, responsavelId, data, horaInicio, horaFim, participantes } = dados;
 
   const client = await pool.connect();
   try {
@@ -269,6 +287,191 @@ router.post('/', async (req, res, next) => {
     );
 
     res.status(201).json({ reuniao });
+  } catch (erro) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (erro.httpStatus) return res.status(erro.httpStatus).json({ erro: erro.message });
+    next(erro);
+  } finally {
+    client.release();
+  }
+});
+
+// Data "2026-11-10" -> "10/11/2026".
+function dataBr(data) {
+  return data.split('-').reverse().join('/');
+}
+
+function quando(d) {
+  return `${dataBr(d.data)} ${d.hora_inicio ?? d.horaInicio}${(d.hora_fim ?? d.horaFim) ? `–${d.hora_fim ?? d.horaFim}` : ''}`;
+}
+
+/*
+  PUT /api/reunioes/:id  — editar uma reunião agendada (mesmo corpo do POST).
+  Quem pode: o responsável, quem agendou e o administrador. Cada alteração
+  fica salva em reuniao_alteracoes e os participantes são avisados:
+  quem continua recebe "reunião alterada", quem entrou recebe "nova reunião"
+  e quem saiu recebe "você foi retirado".
+*/
+router.put('/:id', async (req, res, next) => {
+  const id = idValido(req.params.id);
+  const u = req.usuarioAtual;
+  if (!id) return res.status(400).json({ erro: 'ID inválido.' });
+
+  const { dados, erro } = lerFormulario(req.body);
+  if (erro) return res.status(400).json({ erro });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const atual = await buscarReuniao(client, id, u);
+    if (!atual) throw erroHttp(404, 'Reunião não encontrada.');
+    if (!atual.pode_gerenciar) {
+      throw erroHttp(403, 'Só o responsável ou quem agendou pode alterar esta reunião.');
+    }
+    if (atual.status !== 'AGENDADA') throw erroHttp(409, 'Esta reunião já foi encerrada.');
+    await client.query('SELECT 1 FROM help001.reunioes WHERE id = $1 FOR UPDATE', [id]);
+    // Duas pessoas editando ao mesmo tempo: quem salvar por último não apaga
+    // a alteração do outro sem ver.
+    if (req.body?.versao !== undefined) {
+      const { rows: [v] } = await client.query(
+        'SELECT COALESCE(max(id), 0) AS ultima FROM help001.reuniao_alteracoes WHERE reuniao_id = $1', [id]);
+      if (Number(v.ultima) !== Number(req.body.versao)) {
+        throw erroHttp(409, 'Outra pessoa alterou esta reunião enquanto você editava. Feche e abra de novo para ver a versão atual.');
+      }
+    }
+
+    const pessoas = [...new Set([dados.responsavelId, ...dados.participantes])];
+    const ativos = await client.query(
+      `SELECT id, nome FROM help001.usuarios WHERE id = ANY($1::bigint[]) AND ativo = true`,
+      [pessoas]
+    );
+    // Quem já estava na reunião pode continuar mesmo que tenha sido inativado.
+    const jaEstavam = new Set([Number(atual.responsavel_id), ...atual.participantes.map((p) => Number(p.id))]);
+    const ativosIds = new Set(ativos.rows.map((l) => Number(l.id)));
+    if (pessoas.some((pid) => !ativosIds.has(pid) && !jaEstavam.has(pid))) {
+      throw erroHttp(400, 'Responsável e colaboradores precisam ser usuários ativos.');
+    }
+
+    const colaboradores = dados.participantes.filter((pid) => pid !== dados.responsavelId);
+    const antes = new Set(atual.participantes.map((p) => Number(p.id)));
+    const depois = new Set(colaboradores);
+    const entraram = colaboradores.filter((pid) => !antes.has(pid));
+    const sairam = [...antes].filter((pid) => !depois.has(pid));
+
+    const nomes = new Map((await client.query(
+      `SELECT id, nome FROM help001.usuarios WHERE id = ANY($1::bigint[])`,
+      [[...pessoas, ...sairam, Number(atual.responsavel_id)]]
+    )).rows.map((l) => [Number(l.id), l.nome]));
+    const listaNomes = (ids) => ids.map((pid) => nomes.get(pid) ?? `#${pid}`).join(', ');
+
+    const mudancas = [];
+    if (dados.titulo !== atual.titulo) mudancas.push(`Nome: "${atual.titulo}" → "${dados.titulo}"`);
+    const mudouHorario = dados.data !== atual.data || dados.horaInicio !== atual.hora_inicio ||
+      (dados.horaFim ?? null) !== (atual.hora_fim ?? null);
+    if (mudouHorario) mudancas.push(`Data/horário: ${quando(atual)} → ${quando(dados)}`);
+    if ((dados.link || '') !== (atual.link || '')) {
+      mudancas.push(dados.link ? (atual.link ? 'Link alterado' : 'Link incluído') : 'Link removido');
+    }
+    if (dados.descricao !== (atual.descricao ?? '')) mudancas.push('Descrição alterada');
+    if (dados.responsavelId !== Number(atual.responsavel_id)) {
+      mudancas.push(`Responsável: ${nomes.get(Number(atual.responsavel_id))} → ${nomes.get(dados.responsavelId)}`);
+    }
+    if (entraram.length) mudancas.push(`Entraram: ${listaNomes(entraram)}`);
+    if (sairam.length) mudancas.push(`Saíram: ${listaNomes(sairam)}`);
+
+    if (!mudancas.length) {
+      await client.query('ROLLBACK');
+      return res.json({ reuniao: atual, alterado: false });
+    }
+
+    const { rows } = await client.query(
+      `UPDATE help001.reunioes
+          SET titulo = $2, descricao = $3, responsavel_id = $4,
+              inicio_em = ($5::date + $6::time) AT TIME ZONE '${FUSO}',
+              fim_em = CASE WHEN $7::time IS NULL THEN NULL
+                            ELSE ($5::date + $7::time) AT TIME ZONE '${FUSO}' END,
+              link = NULLIF($8, '')
+        WHERE id = $1
+        RETURNING inicio_em < now() - interval '5 minutes' AS no_passado`,
+      [id, dados.titulo, dados.descricao, dados.responsavelId,
+        dados.data, dados.horaInicio, dados.horaFim, dados.link]
+    );
+    if (mudouHorario && rows[0].no_passado) {
+      throw erroHttp(400, 'A nova data e horário precisam ser agora ou no futuro.');
+    }
+
+    if (sairam.length) {
+      await client.query(
+        `DELETE FROM help001.reuniao_participantes
+          WHERE reuniao_id = $1 AND usuario_id = ANY($2::bigint[])`,
+        [id, sairam]
+      );
+    }
+    if (entraram.length) {
+      await client.query(
+        `INSERT INTO help001.reuniao_participantes (reuniao_id, usuario_id, adicionado_por)
+         SELECT $1, unnest($2::bigint[]), $3
+         ON CONFLICT DO NOTHING`,
+        [id, entraram, u.id]
+      );
+    }
+
+    const detalhes = mudancas.join('\n');
+    await client.query(
+      `INSERT INTO help001.reuniao_alteracoes (reuniao_id, autor_id, detalhes)
+       VALUES ($1, $2, $3)`,
+      [id, u.id, detalhes.slice(0, 4000)]
+    );
+
+    await client.query('COMMIT');
+
+    // Avisos (depois do COMMIT).
+    const eu = Number(u.id);
+    const responsavelAntigo = Number(atual.responsavel_id);
+    const novosNaReuniao = [...entraram];
+    if (dados.responsavelId !== responsavelAntigo && !antes.has(dados.responsavelId)) {
+      novosNaReuniao.push(dados.responsavelId);
+    }
+    const retirados = sairam.filter((pid) => pid !== dados.responsavelId);
+    if (dados.responsavelId !== responsavelAntigo && !depois.has(responsavelAntigo) &&
+        responsavelAntigo !== Number(atual.criado_por)) {
+      retirados.push(responsavelAntigo);
+    }
+    const continuam = (await envolvidosIds(pool, id)).map(Number)
+      .filter((pid) => !novosNaReuniao.includes(pid));
+
+    const resumo = mudancas.join(' · ');
+    avisar(
+      continuam.filter((pid) => pid !== eu),
+      'reuniao-alterada',
+      { reuniao_id: id, titulo: dados.titulo, resumo, autor: u.nome },
+      {
+        tipo: TIPO.REUNIAO_ALTERADA,
+        mensagem: `${dados.titulo} — alterada por ${u.nome}: ${resumo}`.slice(0, 500)
+      }
+    );
+    avisar(
+      novosNaReuniao.filter((pid) => pid !== eu),
+      'reuniao-nova',
+      { reuniao_id: id, titulo: dados.titulo, data: dados.data, hora_inicio: dados.horaInicio },
+      {
+        tipo: TIPO.REUNIAO_NOVA,
+        mensagem: `${dados.titulo} · ${dataBr(dados.data)} às ${dados.horaInicio} (incluído por ${u.nome})`
+      }
+    );
+    avisar(
+      retirados.filter((pid) => pid !== eu),
+      'reuniao-atualizada',
+      { reuniao_id: id, titulo: dados.titulo, status: 'RETIRADO' },
+      {
+        tipo: TIPO.REUNIAO_ALTERADA,
+        mensagem: `Você foi retirado da reunião "${atual.titulo}" por ${u.nome}.`
+      }
+    );
+
+    const reuniao = await buscarReuniao(pool, id, u);
+    res.json({ reuniao, alterado: true, mudancas });
   } catch (erro) {
     await client.query('ROLLBACK').catch(() => {});
     if (erro.httpStatus) return res.status(erro.httpStatus).json({ erro: erro.message });

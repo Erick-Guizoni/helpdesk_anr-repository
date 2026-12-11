@@ -1,5 +1,5 @@
-// Tela 12 — Administração: Usuários, Empresas, Setores, Perfis e
-// Responsáveis por assunto. Cada subaba é um módulo próprio.
+// Tela 12 — Administração: Usuários, Empresas, Setores, Perfis e Auditoria.
+// Cada subaba é um módulo próprio.
 
 import { elemento } from '/js/ui.js';
 
@@ -8,8 +8,7 @@ const SUBABAS = [
   ['empresas', 'Empresas', async (area) => (await import('/js/empresas.js')).carregarEmpresas(area)],
   ['setores', 'Setores', async (area) => (await import('/js/setores.js')).carregarSetores(area)],
   ['perfis', 'Perfis', async (area) => (await import('/js/perfis.js')).carregarPerfis(area)],
-  ['assuntos', 'Responsáveis por assunto',
-    async (area) => (await import('/js/assunto-responsaveis.js')).carregarResponsaveisAssuntos(area)]
+  ['auditoria', 'Auditoria', async (area) => (await import('/js/auditoria.js')).carregarAuditoria(area)]
 ];
 
 let subabaAtual = 'usuarios';

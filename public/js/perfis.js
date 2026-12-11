@@ -1,6 +1,7 @@
 // Tela 12 — Cadastro de perfis (administrador).
-// Um perfil pode enxergar todos os setores (gestor geral) e/ou receber tarefa
-// em qualquer setor e assunto (coringa). ADMINISTRADOR e GESTOR são fixos.
+// Um perfil pode enxergar todos os setores (gestor geral). ADMINISTRADOR e
+// GESTOR são fixos. (O antigo "recebe de qualquer assunto" saiu da tela junto
+// com os assuntos; o valor gravado é mantido como está.)
 
 import { requisitar } from '/js/api.js';
 import { elemento, toast } from '/js/ui.js';
@@ -14,7 +15,6 @@ const COLUNAS = [
   { chave: 'id', rotulo: 'Código', valor: (p) => Number(p.id) },
   { chave: 'nome', rotulo: 'Nome' },
   { chave: 've_todos_setores', rotulo: 'Vê todos os setores', valor: (p) => (p.ve_todos_setores ? 'Sim' : 'Não') },
-  { chave: 'recebe_qualquer_assunto', rotulo: 'Recebe de qualquer assunto', valor: (p) => (p.recebe_qualquer_assunto ? 'Sim' : 'Não') },
   { chave: 'usuarios_ativos', rotulo: 'Usuários ativos', valor: (p) => Number(p.usuarios_ativos) },
   { chave: 'acoes', rotulo: 'Ações', ordenavel: false }
 ];
@@ -35,8 +35,6 @@ function abrirFormulario(perfil = null) {
   });
   const veTudo = caixa('ve_todos_setores', perfil?.ve_todos_setores, 'Vê todos os setores',
     'Acompanha as tarefas de todos os setores (Consulta e aba Urgentes). O alerta das urgentes paradas vem só do próprio setor.');
-  const recebeTudo = caixa('recebe_qualquer_assunto', perfil?.recebe_qualquer_assunto, 'Recebe de qualquer assunto',
-    'Aparece como responsável em todos os setores e assuntos ao criar, atribuir ou encaminhar.');
   const erro = elemento('p', { classe: 'detalhe-erro', attrs: { role: 'alert' } });
   const cancelar = elemento('button', { texto: 'Cancelar', attrs: { type: 'button' } });
   const salvar = elemento('button', { classe: 'botao botao-principal', texto: 'Salvar', attrs: { type: 'submit' } });
@@ -44,7 +42,7 @@ function abrirFormulario(perfil = null) {
   const form = elemento('form', {},
     elemento('h2', { texto: perfil ? `Editar perfil ${perfil.id}` : 'Cadastrar perfil' }),
     elemento('label', {}, 'Nome', nome),
-    veTudo, recebeTudo,
+    veTudo,
     erro,
     elemento('div', { classe: 'admin-form-acoes' }, cancelar, salvar));
 
@@ -60,7 +58,7 @@ function abrirFormulario(perfil = null) {
     const dados = {
       nome: nome.value,
       ve_todos_setores: veTudo.querySelector('input').checked,
-      recebe_qualquer_assunto: recebeTudo.querySelector('input').checked
+      recebe_qualquer_assunto: Boolean(perfil?.recebe_qualquer_assunto)
     };
     try {
       const resposta = perfil
@@ -99,7 +97,7 @@ export async function carregarPerfis(conteudo) {
     const termo = normalizar(estado.texto.trim());
     const visiveis = ordenar(perfis.filter((perfil) =>
       (!estado.situacao ||
-        (estado.situacao === 'coringa' && (perfil.ve_todos_setores || perfil.recebe_qualquer_assunto))) &&
+        (estado.situacao === 'coringa' && perfil.ve_todos_setores)) &&
       (!termo || normalizar(perfil.nome).includes(termo) || String(perfil.id).startsWith(termo))
     ), COLUNAS, ordem);
     resultado.textContent = visiveis.length === perfis.length
@@ -118,7 +116,6 @@ export async function carregarPerfis(conteudo) {
         elemento('td', { texto: String(perfil.id) }),
         elemento('td', { texto: perfil.nome }),
         elemento('td', {}, selo(perfil.ve_todos_setores)),
-        elemento('td', {}, selo(perfil.recebe_qualquer_assunto)),
         elemento('td', { texto: String(perfil.usuarios_ativos) }),
         elemento('td', {}, acoes));
     }));

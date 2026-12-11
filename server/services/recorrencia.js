@@ -42,8 +42,18 @@ function ultimoDiaDoMes(ano, mesZeroBase) {
 
 // Próxima data a partir de `base`. No mensal e anual, mantém o dia original
 // (diaMes); se o mês não tiver esse dia (31, 29/02), usa o último dia do mês.
-function proximaData(base, frequencia, intervalo, diaMes) {
+// Na diária, `dias` (0 = domingo ... 6 = sábado) limita os dias da semana:
+// ex.: [1,2,3,4,5] pula sábado e domingo.
+function proximaData(base, frequencia, intervalo, diaMes, dias = null) {
   const data = paraData(base);
+
+  if (frequencia === 'DIARIA' && Array.isArray(dias) && dias.length && dias.length < 7) {
+    const permitidos = new Set(dias.map(Number));
+    do {
+      data.setUTCDate(data.getUTCDate() + 1);
+    } while (!permitidos.has(data.getUTCDay()));
+    return paraTexto(data);
+  }
 
   if (frequencia === 'DIARIA') {
     data.setUTCDate(data.getUTCDate() + intervalo);
@@ -86,8 +96,18 @@ function validarRecorrencia(entrada, base) {
   }
   if (terminaEm && maxOcorrencias) return { erro: 'Escolha terminar por data OU por número de vezes.' };
 
+  // Dias da semana (só na diária). Todos marcados = sem restrição.
+  let diasSemana = null;
+  if (entrada.dias_semana != null && frequencia === 'DIARIA') {
+    const lista = Array.isArray(entrada.dias_semana) ? [...new Set(entrada.dias_semana.map(Number))] : null;
+    if (!lista || !lista.length || lista.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
+      return { erro: 'Marque pelo menos um dia da semana para repetir.' };
+    }
+    diasSemana = lista.length === 7 ? null : lista.sort((a, b) => a - b);
+  }
+
   const diaMes = paraData(base).getUTCDate();
-  const proxima = proximaData(base, frequencia, intervalo, diaMes);
+  const proxima = proximaData(base, frequencia, diasSemana ? 1 : intervalo, diaMes, diasSemana);
 
   if (terminaEm && terminaEm < proxima) {
     return { erro: `Com essa frequência a próxima seria em ${proxima.split('-').reverse().join('/')}, depois do término escolhido.` };
@@ -100,6 +120,7 @@ function validarRecorrencia(entrada, base) {
       modo,
       dia_semana: paraData(base).getUTCDay(),
       dia_mes: diaMes,
+      dias_semana: diasSemana,
       proxima_ocorrencia: proxima,
       termina_em: terminaEm,
       max_ocorrencias: maxOcorrencias
@@ -112,11 +133,12 @@ async function gravarRecorrencia(client, tarefaId, base, dados) {
   const { rows } = await client.query(
     `INSERT INTO help001.tarefa_recorrencias
        (tarefa_modelo_id, frequencia, intervalo, dia_semana, dia_mes,
-        proxima_ocorrencia, termina_em, max_ocorrencias, ocorrencias_criadas, modo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9)
+        proxima_ocorrencia, termina_em, max_ocorrencias, ocorrencias_criadas, modo, dias_semana)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10::smallint[])
      RETURNING id`,
     [tarefaId, dados.frequencia, dados.intervalo, dados.dia_semana, dados.dia_mes,
-      dados.proxima_ocorrencia, dados.termina_em, dados.max_ocorrencias, dados.modo]
+      dados.proxima_ocorrencia, dados.termina_em, dados.max_ocorrencias, dados.modo,
+      dados.dias_semana ?? null]
   );
 
   await client.query(
@@ -135,13 +157,26 @@ async function gravarRecorrencia(client, tarefaId, base, dados) {
 // datas: { data_inicio, vencimento } já calculados (modo "ao concluir"); se
 //        vier, tem prioridade sobre o cálculo a partir da referência.
 async function criarOcorrencia(client, recorrencia, dataChave, dataReferencia = dataChave, datas = null) {
+  // Copia da ocorrência mais recente da série (a que acabou de ser concluída,
+  // no modo "ao concluir"), e não da primeira: assim as melhorias feitas no
+  // título, na descrição, nos responsáveis e no checklist seguem adiante.
+  // Canceladas não servem de base; sem nenhuma, usa a primeira (modelo).
+  const base = (await client.query(
+    `SELECT id FROM help001.tarefas
+      WHERE recorrencia_id = $1 AND status <> 'CANCELADA' AND NOT eh_modelo
+      ORDER BY data_ocorrencia DESC NULLS LAST, id DESC
+      LIMIT 1`,
+    [recorrencia.id]
+  )).rows[0];
+  const origemId = base?.id ?? recorrencia.tarefa_modelo_id;
+
   const modelo = (await client.query(
     `SELECT id, titulo, descricao_html, criador_id, empresa_origem_id, prioridade,
             to_char(data_inicio, 'YYYY-MM-DD') AS data_inicio,
             -- Distância entre a ocorrência e o vencimento, para repetir o prazo.
             vencimento - COALESCE(data_ocorrencia, data_inicio, criado_em::date) AS dias_prazo
        FROM help001.tarefas WHERE id = $1`,
-    [recorrencia.tarefa_modelo_id]
+    [origemId]
   )).rows[0];
 
   let vencimento = modelo.dias_prazo == null
@@ -210,16 +245,34 @@ async function criarOcorrencia(client, recorrencia, dataChave, dataReferencia = 
     throw new Error(`Recorrência ${recorrencia.id}: nenhum responsável ativo para a nova ocorrência.`);
   }
 
-  await client.query(
-    `INSERT INTO help001.tarefa_checklist (tarefa_id, texto, ordem, grupo, criado_por)
-     SELECT $1, texto, ordem, grupo, criado_por FROM help001.tarefa_checklist WHERE tarefa_id = $2`,
-    [tarefaId, modelo.id]
-  );
+  // Checklist (desmarcado) com as mesmas checklists, ordem e pessoas
+  // vinculadas a cada item. Lembretes têm data própria e não são copiados.
+  const itens = (await client.query(
+    `SELECT id, texto, ordem, grupo, criado_por FROM help001.tarefa_checklist
+      WHERE tarefa_id = $1 ORDER BY ordem, id`,
+    [modelo.id]
+  )).rows;
+  for (const item of itens) {
+    const novoItem = (await client.query(
+      `INSERT INTO help001.tarefa_checklist (tarefa_id, texto, ordem, grupo, criado_por)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [tarefaId, item.texto, item.ordem, item.grupo, item.criado_por]
+    )).rows[0];
+    await client.query(
+      `INSERT INTO help001.tarefa_checklist_responsaveis (item_id, usuario_id)
+       SELECT $1, cr.usuario_id
+         FROM help001.tarefa_checklist_responsaveis cr
+         JOIN help001.usuarios u ON u.id = cr.usuario_id AND u.ativo
+        WHERE cr.item_id = $2
+       ON CONFLICT DO NOTHING`,
+      [novoItem.id, item.id]
+    );
+  }
 
   await client.query(
     `INSERT INTO help001.tarefa_historico (tarefa_id, autor_id, acao, detalhes)
      VALUES ($1, NULL, 'CRIADA', $2)`,
-    [tarefaId, `Ocorrência automática da tarefa recorrente #${modelo.id}.`]
+    [tarefaId, `Ocorrência automática da tarefa recorrente, copiada da #${modelo.id}.`]
   );
 
   return { tarefaId, titulo: modelo.titulo, prioridade: modelo.prioridade, responsaveis };
@@ -233,7 +286,7 @@ async function processar(recorrenciaId, hoje) {
     await client.query('BEGIN');
 
     const r = (await client.query(
-      `SELECT id, tarefa_modelo_id, frequencia, intervalo, dia_mes, modo,
+      `SELECT id, tarefa_modelo_id, frequencia, intervalo, dia_mes, modo, dias_semana,
               to_char(proxima_ocorrencia, 'YYYY-MM-DD') AS proxima,
               to_char(termina_em, 'YYYY-MM-DD') AS termina_em,
               max_ocorrencias, ocorrencias_criadas
@@ -254,7 +307,7 @@ async function processar(recorrenciaId, hoje) {
     if (!esgotou && r.modo === 'POR_DATA' && r.proxima <= hoje) {
       // Avança até a data devida mais recente (não cria as que ficaram para trás).
       data = r.proxima;
-      while ((proxima = proximaData(data, r.frequencia, r.intervalo, r.dia_mes)) <= hoje) {
+      while ((proxima = proximaData(data, r.frequencia, r.intervalo, r.dia_mes, r.dias_semana)) <= hoje) {
         data = proxima;
       }
       referencia = data;
@@ -295,8 +348,8 @@ async function processar(recorrenciaId, hoje) {
           let vencimento = ultima.vencimento;
           let inicio = ultima.data_inicio;
           do {
-            vencimento = proximaData(vencimento, r.frequencia, r.intervalo, diaVenc);
-            if (inicio) inicio = proximaData(inicio, r.frequencia, r.intervalo, diaIni);
+            vencimento = proximaData(vencimento, r.frequencia, r.intervalo, diaVenc, r.dias_semana);
+            if (inicio) inicio = proximaData(inicio, r.frequencia, r.intervalo, diaIni, r.dias_semana);
           } while (vencimento <= hoje);
 
           datas = { vencimento, data_inicio: inicio && inicio > vencimento ? vencimento : inicio };
@@ -305,7 +358,7 @@ async function processar(recorrenciaId, hoje) {
         } else {
           // Sem vencimento: a nova começa no próximo dia da série depois de
           // hoje (diária concluída em 17/11 começa em 18/11).
-          referencia = proximaData(hoje, r.frequencia, r.intervalo, r.dia_mes);
+          referencia = proximaData(hoje, r.frequencia, r.intervalo, r.dia_mes, r.dias_semana);
           datas = { vencimento: null, data_inicio: referencia };
           proxima = referencia;
         }

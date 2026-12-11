@@ -27,7 +27,7 @@ const SITUACOES = new Set(['atrasadas', 'urgente_excedida']);
 const ORDENS = {
   numero: 'id', titulo: 'titulo', filial: 'empresa', setor: 'setores',
   responsaveis: 'responsaveis', situacao: 'status', criada: 'criado_em',
-  vencimento: 'vencimento', resolucao: 'minutos_resolucao'
+  vencimento: 'vencimento', resolucao: 'minutos_resolucao', conclusao: 'concluido_em'
 };
 
 function ordenacao(query) {
@@ -49,7 +49,8 @@ function dia(valor) {
 
 // Monta o WHERE a partir dos filtros. Todos os valores vão como parâmetros.
 function montarFiltros(query, usuario) {
-  const condicoes = [];
+  // Tarefas modelo não entram na consulta (não são chamados).
+  const condicoes = ['NOT t.eh_modelo'];
   const params = [];
   const p = (valor) => { params.push(valor); return `$${params.length}`; };
 
@@ -140,7 +141,7 @@ router.get('/filtros', async (req, res, next) => {
     const u = req.usuarioAtual;
     const gestor = u.perfil_id === PERFIL.GESTOR && !u.ve_todos_setores;
 
-    const [empresas, setores, usuarios] = await Promise.all([
+    const [empresas, setores, usuarios, autores] = await Promise.all([
       pool.query('SELECT id, nome FROM help001.empresas ORDER BY nome'),
       pool.query(
         `SELECT id, nome FROM help001.setores
@@ -155,13 +156,16 @@ router.get('/filtros', async (req, res, next) => {
           WHERE ($1::int IS NULL OR u.setor_id = $1)
           ORDER BY u.nome`,
         [gestor ? u.setor_id : null]
-      )
+      ),
+      // Autor (quem emitiu): qualquer pessoa pode abrir tarefa para o setor.
+      pool.query('SELECT id, nome FROM help001.usuarios ORDER BY nome')
     ]);
 
     res.json({
       empresas: empresas.rows,
       setores: setores.rows,
       usuarios: usuarios.rows,
+      autores: autores.rows,
       escopo: gestor ? 'setor' : 'tudo'
     });
   } catch (erro) {
@@ -181,8 +185,11 @@ function csv(linhas) {
     : '';
 
   // Ponto e vírgula como separador: é o que o Excel em português espera.
+  // Texto que começa com = + - @ vira fórmula no Excel (injeção de fórmula):
+  // ganha um apóstrofo na frente para ficar só texto.
   const celula = (valor) => {
-    const textoCelula = String(valor ?? '');
+    let textoCelula = String(valor ?? '');
+    if (typeof valor === 'string' && /^[=+\-@\t\r]/.test(textoCelula)) textoCelula = `'${textoCelula}`;
     return /[";\n\r]/.test(textoCelula) ? `"${textoCelula.replace(/"/g, '""')}"` : textoCelula;
   };
 
@@ -197,6 +204,160 @@ function csv(linhas) {
   // BOM no início para o Excel reconhecer UTF-8 (acentos).
   return '﻿' + [cabecalho.join(';'), ...corpo].join('\r\n');
 }
+
+// GET /api/consulta/painel?(mesmos filtros)
+// Dados dos gráficos do painel (estilo Power BI): evolução de criadas x
+// concluídas, situação, setores e responsáveis. Mesmo escopo e filtros da lista.
+router.get('/painel', async (req, res, next) => {
+  try {
+    const { where, params } = montarFiltros(req.query, req.usuarioAtual);
+    const filtradas = `SELECT t.id, t.titulo, t.status, t.criado_em, t.concluido_em, t.vencimento, t.criador_id ${JUNCOES} ${where}`;
+
+    // Período do gráfico de evolução: o filtro De/Até (ou últimos 30 dias).
+    // Mais de 62 dias: agrupa por semana.
+    const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: FUSO });
+    const de = dia(req.query.de) ?? null;
+    const ate = dia(req.query.ate) ?? hoje;
+    const inicio = de ?? new Date(Date.parse(ate) - 29 * 864e5).toISOString().slice(0, 10);
+    const dias = Math.round((Date.parse(ate) - Date.parse(inicio)) / 864e5) + 1;
+    if (!(dias > 0) || dias > 800) return res.status(400).json({ erro: 'Período inválido (máximo de 800 dias).' });
+    const passo = dias > 62 ? 'week' : 'day';
+    const n = params.length;
+
+    const [evolucao, situacao, setores, responsaveis, resposta, prazoSetores, prazoPessoas, replanejadas] = await Promise.all([
+      pool.query(
+        `WITH f AS (${filtradas}),
+         dias AS (
+           SELECT date_trunc('${passo}', d)::date AS dia
+             FROM generate_series($${n + 1}::date, $${n + 2}::date, interval '1 day') d
+            GROUP BY 1)
+         SELECT to_char(dias.dia, 'YYYY-MM-DD') AS dia,
+                (SELECT COUNT(*) FROM f WHERE date_trunc('${passo}', (f.criado_em AT TIME ZONE '${FUSO}'))::date = dias.dia)::int AS criadas,
+                (SELECT COUNT(*) FROM f WHERE f.status = 'CONCLUIDA'
+                    AND date_trunc('${passo}', (f.concluido_em AT TIME ZONE '${FUSO}'))::date = dias.dia)::int AS concluidas
+           FROM dias ORDER BY dias.dia`,
+        [...params, inicio, ate]
+      ),
+      pool.query(
+        `SELECT t.status, COUNT(*)::int AS total ${JUNCOES} ${where} GROUP BY t.status`,
+        params
+      ),
+      pool.query(
+        `WITH f AS (${filtradas})
+         SELECT s.id, s.nome,
+                COUNT(DISTINCT f.id)::int AS total,
+                COUNT(DISTINCT f.id) FILTER (WHERE f.status IN ('PENDENTE', 'EM_ANDAMENTO'))::int AS em_aberto
+           FROM f
+           JOIN help001.tarefa_destinos td ON td.tarefa_id = f.id
+           JOIN help001.setores s ON s.id = td.setor_id
+          GROUP BY s.id, s.nome
+          ORDER BY total DESC, s.nome LIMIT 8`,
+        params
+      ),
+      pool.query(
+        `WITH f AS (${filtradas})
+         SELECT u.id, u.nome,
+                COUNT(DISTINCT f.id) FILTER (WHERE ta.status IN ('PENDENTE', 'EM_ANDAMENTO'))::int AS em_aberto,
+                COUNT(DISTINCT f.id) FILTER (WHERE ta.status = 'CONCLUIDA')::int AS concluidas
+           FROM f
+           JOIN help001.tarefa_destinos td ON td.tarefa_id = f.id
+           JOIN help001.tarefa_atribuicoes ta ON ta.destino_id = td.id
+           JOIN help001.usuarios u ON u.id = ta.usuario_id
+          WHERE ta.status IN ('PENDENTE', 'EM_ANDAMENTO', 'CONCLUIDA')
+          GROUP BY u.id, u.nome
+          ORDER BY (COUNT(DISTINCT f.id) FILTER (WHERE ta.status IN ('PENDENTE', 'EM_ANDAMENTO', 'CONCLUIDA'))) DESC, u.nome
+          LIMIT 10`,
+        params
+      ),
+      // 1ª resposta: primeira mensagem ou ação (no histórico) de alguém que
+      // não é quem criou. Só abrir a tarefa não conta. Tarefas que o criador
+      // passou só para si mesmo ficam de fora.
+      pool.query(
+        `WITH f AS (${filtradas}),
+         r AS (
+           SELECT f.id, f.criado_em,
+                  LEAST(
+                    (SELECT min(m.criado_em) FROM help001.tarefa_mensagens m
+                      WHERE m.tarefa_id = f.id AND m.autor_id <> f.criador_id),
+                    (SELECT min(h.criado_em) FROM help001.tarefa_historico h
+                      WHERE h.tarefa_id = f.id AND h.autor_id IS NOT NULL AND h.autor_id <> f.criador_id
+                        AND h.acao NOT IN ('ATRIBUICAO_ABERTA', 'ALERTA_GESTOR', 'PRAZO_URGENTE_EXCEDIDO'))
+                  ) AS resposta
+             FROM f
+            WHERE f.status <> 'CANCELADA'
+              AND EXISTS (SELECT 1 FROM help001.tarefa_destinos td
+                            JOIN help001.tarefa_atribuicoes ta ON ta.destino_id = td.id
+                           WHERE td.tarefa_id = f.id AND ta.usuario_id <> f.criador_id))
+         SELECT round(percentile_cont(0.5) WITHIN GROUP (
+                  ORDER BY EXTRACT(EPOCH FROM r.resposta - r.criado_em) / 60))::int AS mediana_min,
+                COUNT(r.resposta)::int AS com_resposta,
+                COUNT(*) FILTER (WHERE r.resposta IS NULL)::int AS sem_resposta,
+                (SELECT COUNT(*) FROM f WHERE f.status = 'CONCLUIDA' AND f.vencimento IS NOT NULL)::int AS com_vencimento,
+                (SELECT COUNT(*) FROM f WHERE f.status = 'CONCLUIDA' AND f.vencimento IS NOT NULL
+                    AND (f.concluido_em AT TIME ZONE '${FUSO}')::date <= f.vencimento)::int AS no_prazo
+           FROM r`,
+        params
+      ),
+      // Concluídas dentro do vencimento, por setor de destino.
+      pool.query(
+        `WITH f AS (${filtradas})
+         SELECT s.id, s.nome,
+                COUNT(DISTINCT f.id)::int AS com_vencimento,
+                COUNT(DISTINCT f.id) FILTER (
+                  WHERE (f.concluido_em AT TIME ZONE '${FUSO}')::date <= f.vencimento)::int AS no_prazo
+           FROM f
+           JOIN help001.tarefa_destinos td ON td.tarefa_id = f.id
+           JOIN help001.setores s ON s.id = td.setor_id
+          WHERE f.status = 'CONCLUIDA' AND f.vencimento IS NOT NULL
+          GROUP BY s.id, s.nome
+          ORDER BY com_vencimento DESC, s.nome LIMIT 8`,
+        params
+      ),
+      // Concluídas dentro do vencimento, por responsável (data em que ELE concluiu).
+      pool.query(
+        `WITH f AS (${filtradas})
+         SELECT u.id, u.nome,
+                COUNT(DISTINCT f.id)::int AS com_vencimento,
+                COUNT(DISTINCT f.id) FILTER (
+                  WHERE (ta.concluida_em AT TIME ZONE '${FUSO}')::date <= f.vencimento)::int AS no_prazo
+           FROM f
+           JOIN help001.tarefa_destinos td ON td.tarefa_id = f.id
+           JOIN help001.tarefa_atribuicoes ta ON ta.destino_id = td.id AND ta.status = 'CONCLUIDA'
+           JOIN help001.usuarios u ON u.id = ta.usuario_id
+          WHERE f.vencimento IS NOT NULL AND ta.concluida_em IS NOT NULL
+          GROUP BY u.id, u.nome
+          ORDER BY com_vencimento DESC, u.nome LIMIT 10`,
+        params
+      ),
+      // Tarefas cujo plano/prazo mudou 3 vezes ou mais.
+      pool.query(
+        `WITH f AS (${filtradas})
+         SELECT f.id, f.titulo, f.status, COUNT(*)::int AS trocas
+           FROM f
+           JOIN help001.tarefa_historico h ON h.tarefa_id = f.id
+          WHERE h.acao IN ('PLANEJAMENTO_ALTERADO', 'PRAZO_ALTERADO')
+          GROUP BY f.id, f.titulo, f.status
+         HAVING COUNT(*) >= 3
+          ORDER BY trocas DESC, f.id DESC LIMIT 10`,
+        params
+      )
+    ]);
+
+    res.json({
+      passo: passo === 'week' ? 'semana' : 'dia',
+      evolucao: evolucao.rows,
+      situacao: situacao.rows,
+      setores: setores.rows,
+      responsaveis: responsaveis.rows,
+      resposta: resposta.rows[0],
+      prazo_setores: prazoSetores.rows,
+      prazo_responsaveis: prazoPessoas.rows,
+      replanejadas: replanejadas.rows
+    });
+  } catch (erro) {
+    next(erro);
+  }
+});
 
 // GET /api/consulta?de=&ate=&empresa_id=&setor_id=&responsavel_id=&status=&prioridade=&situacao=&texto=&pagina=
 router.get('/', async (req, res, next) => {

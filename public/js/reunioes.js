@@ -140,9 +140,18 @@ function campo(rotulo, controle, classe = '') {
     elemento('span', { texto: rotulo }), controle);
 }
 
-export async function abrirAgendar() {
+// Sem argumento: agendar. Com a reunião: editar (mesmo formulário, já
+// preenchido; ao salvar os participantes são avisados da mudança).
+export async function abrirAgendar(reuniao = null) {
   if (document.querySelector('#modal-agendar')) return;
-  const lista = await pessoas();
+  const editando = Boolean(reuniao);
+  const lista = [...await pessoas()];
+  // Quem já está na reunião aparece mesmo se tiver sido inativado.
+  if (editando) {
+    for (const p of [{ id: reuniao.responsavel_id, nome: reuniao.responsavel, setor: '' }, ...reuniao.participantes]) {
+      if (!lista.some((x) => x.id === Number(p.id))) lista.push({ ...p, id: Number(p.id) });
+    }
+  }
 
   const dialog = elemento('dialog', { classe: 'modal-reuniao', attrs: { id: 'modal-agendar' } });
 
@@ -150,15 +159,22 @@ export async function abrirAgendar() {
   const descricao = elemento('textarea', { attrs: { rows: '6', maxlength: '5000', placeholder: 'Pauta, objetivo, o que levar…' } });
   const responsavel = elemento('select', { attrs: { required: true } },
     ...lista.map((p) => elemento('option', { texto: `${p.nome} · ${p.setor}`, attrs: { value: p.id } })));
-  responsavel.value = String(usuarioAtual?.id ?? '');
+  responsavel.value = String(editando ? reuniao.responsavel_id : usuarioAtual?.id ?? '');
 
   const data = elemento('input', { attrs: { type: 'date', required: true, min: hojeLocal(), value: hojeLocal() } });
+  if (editando) {
+    titulo.value = reuniao.titulo;
+    descricao.value = reuniao.descricao ?? '';
+    data.value = reuniao.data;
+    // Reunião que já passou da data: deixa corrigir sem travar o mínimo.
+    if (reuniao.data < hojeLocal()) data.removeAttribute('min');
+  }
   const inicio = elemento('input', { attrs: { type: 'time', required: true } });
   const fim = elemento('input', { attrs: { type: 'time' } });
   const link = elemento('input', { attrs: { type: 'url', maxlength: '500', placeholder: 'https://…' } });
 
   // Colaboradores: busca + chips dos escolhidos + lista com caixas de seleção.
-  const escolhidos = new Set();
+  const escolhidos = new Set(editando ? reuniao.participantes.map((p) => Number(p.id)) : []);
   const chips = elemento('div', { classe: 'chips' });
   const busca = elemento('input', {
     attrs: { type: 'search', placeholder: 'Buscar por nome ou setor', 'aria-label': 'Buscar colaboradores' }
@@ -209,14 +225,24 @@ export async function abrirAgendar() {
   });
   desenharChips();
   desenharOpcoes();
+  if (editando) {
+    inicio.value = reuniao.hora_inicio;
+    fim.value = reuniao.hora_fim ?? '';
+    link.value = reuniao.link ?? '';
+  }
 
   const mensagem = elemento('p', { classe: 'detalhe-erro', attrs: { role: 'alert' } });
   const cancelar = elemento('button', { classe: 'botao-secundario', texto: 'Cancelar', attrs: { type: 'button' } });
-  const salvar = elemento('button', { classe: 'botao-acao botao-finalizar', texto: 'Agendar', attrs: { type: 'submit' } });
+  const salvar = elemento('button', {
+    classe: 'botao-acao botao-finalizar',
+    texto: editando ? 'Salvar alterações' : 'Agendar',
+    attrs: { type: 'submit' }
+  });
   const fechar = elemento('button', { classe: 'detalhe-fechar', texto: '×', attrs: { type: 'button', 'aria-label': 'Fechar' } });
 
   const form = elemento('form', { classe: 'form-reuniao' },
-    elemento('header', { classe: 'modal-reuniao-topo' }, elemento('h2', { texto: 'Agendar reunião' }), fechar),
+    elemento('header', { classe: 'modal-reuniao-topo' },
+      elemento('h2', { texto: editando ? 'Editar reunião' : 'Agendar reunião' }), fechar),
     elemento('div', { classe: 'form-reuniao-grade' },
       elemento('div', { classe: 'form-reuniao-coluna' },
         campo('Motivo *', titulo),
@@ -229,6 +255,9 @@ export async function abrirAgendar() {
         elemento('div', { classe: 'form-reuniao-datas' },
           campo('Data *', data), campo('Início *', inicio), campo('Término', fim)))),
     mensagem,
+    editando
+      ? elemento('p', { classe: 'modal-dica', texto: 'Ao salvar, o responsável e os colaboradores são avisados do que mudou.' })
+      : null,
     elemento('footer', { classe: 'modal-acoes' }, cancelar, salvar));
 
   dialog.append(form);
@@ -242,13 +271,15 @@ export async function abrirAgendar() {
     mensagem.textContent = '';
     salvar.disabled = true;
     try {
-      await requisitar('/api/reunioes', {
-        method: 'POST',
+      const resposta = await requisitar(editando ? `/api/reunioes/${reuniao.id}` : '/api/reunioes', {
+        method: editando ? 'PUT' : 'POST',
         body: JSON.stringify({
           titulo: titulo.value,
           descricao: descricao.value,
           responsavel_id: Number(responsavel.value),
           participantes: [...escolhidos],
+          // Versão que a pessoa abriu: se outra pessoa salvar antes, o servidor avisa.
+          ...(editando ? { versao: reuniao.alteracoes?.[0]?.id ?? 0 } : {}),
           data: data.value,
           hora_inicio: inicio.value,
           hora_fim: fim.value || null,
@@ -256,7 +287,15 @@ export async function abrirAgendar() {
         })
       });
       dialog.close();
-      toast('Reunião agendada', { tipo: 'sucesso', detalhe: titulo.value });
+      if (editando) {
+        toast(resposta.alterado ? 'Reunião alterada' : 'Nada mudou', {
+          tipo: resposta.alterado ? 'sucesso' : 'info',
+          detalhe: resposta.alterado ? 'Os participantes foram avisados.' : titulo.value
+        });
+        aoSalvarEdicao?.();
+      } else {
+        toast('Reunião agendada', { tipo: 'sucesso', detalhe: titulo.value });
+      }
       await recarregar();
     } catch (erro) {
       mensagem.textContent = erro.message;
@@ -270,6 +309,7 @@ export async function abrirAgendar() {
 
 // ---------------------------------------------------------------------------
 // Tela 10 — Detalhe
+let aoSalvarEdicao = null;
 // ---------------------------------------------------------------------------
 export async function abrirDetalheReuniao(id) {
   if (document.querySelector('#modal-detalhe-reuniao')) return;
@@ -339,6 +379,14 @@ export async function abrirDetalheReuniao(id) {
           alterar({ status: 'CONCLUIDA', observacao: observacao.value }, 'Reunião concluída'));
         acoes.append(cancelar, concluir);
       }
+      if (agendada) {
+        const editar = elemento('button', { classe: 'botao-secundario', texto: '✎ Editar reunião', attrs: { type: 'button' } });
+        editar.addEventListener('click', () => {
+          aoSalvarEdicao = () => desenhar().catch(() => {});
+          abrirAgendar(r);
+        });
+        acoes.prepend(editar);
+      }
       const salvar = elemento('button', { classe: 'botao-acao', texto: 'Salvar observação', attrs: { type: 'button' } });
       salvar.addEventListener('click', () => alterar({ observacao: observacao.value }, 'Observação salva'));
       acoes.append(salvar);
@@ -363,7 +411,17 @@ export async function abrirDetalheReuniao(id) {
                 ...r.participantes.map((p) => elemento('span', { classe: 'chip', texto: `${p.nome} · ${p.setor}` })))
             : elemento('p', { classe: 'vazio-inline', texto: 'Só o responsável.' })),
         elemento('section', { classe: 'detalhe-painel' },
-          elemento('h3', { texto: 'Observação' }), observacao)),
+          elemento('h3', { texto: 'Observação' }), observacao),
+        r.alteracoes?.length
+          ? elemento('section', { classe: 'detalhe-painel' },
+              elemento('h3', { texto: `Alterações (${r.alteracoes.length})` }),
+              elemento('ul', { classe: 'reuniao-alteracoes' },
+                ...r.alteracoes.map((a) => elemento('li', {},
+                  elemento('div', { classe: 'reuniao-alteracao-topo' },
+                    elemento('strong', { texto: a.autor }),
+                    elemento('small', { texto: new Date(a.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) })),
+                  ...a.detalhes.split('\n').map((linha) => elemento('span', { texto: linha }))))))
+          : null),
       acoes);
   }
 

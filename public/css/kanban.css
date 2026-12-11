@@ -99,10 +99,12 @@
   border-radius: var(--raio);
   transition: background .15s, border-color .15s;
 }
-.coluna-atrasada { --cor: var(--atrasada); }
-.coluna-hoje { --cor: var(--andamento); }
-.coluna-semana { --cor: #8b5cf6; }
-.coluna-proximas { --cor: var(--pendente); }
+.coluna-atrasada { --cor: #f97316; }      /* laranja */
+.coluna-hoje { --cor: #facc15; }          /* amarelo */
+.coluna-amanha { --cor: #3b82f6; }        /* azul */
+.coluna-semana { --cor: #8b5cf6; }        /* roxo (mantém) */
+.coluna-proximas { --cor: #7dd3fc; }      /* azul bebê */
+.coluna-sem-vencimento { --cor: #a1a1aa; }/* neutro */
 .coluna-concluida { --cor: var(--concluida); }
 
 .coluna-topo {
@@ -206,6 +208,7 @@
   font-weight: 600;
 }
 .cartao-rodape .cartao-prazo.atrasada { color: #fff; background: var(--atrasada); }
+.cartao-rodape .cartao-prazo.venceu { color: var(--atrasada); background: transparent; box-shadow: inset 0 0 0 1px var(--atrasada); }
 .cartao-rodape .cartao-plano { color: #1e40af; background: #dbeafe; }
 .cartao-rodape .cartao-status { color: #fff; background: var(--andamento); }
 
@@ -824,3 +827,312 @@ a.botao-secundario { text-decoration: none; }
 .opcao-perfil input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
 .opcao-perfil span { display: grid; gap: 2px; }
 .opcao-perfil small { color: var(--texto-suave); font-weight: 400; }
+
+/* Quadro do tamanho da tela: a rolagem fica dentro de cada coluna */
+.quadro-kanban {
+  height: var(--altura-quadro, auto);
+  align-items: stretch;
+}
+.quadro-kanban .coluna-kanban { min-height: 0; max-height: 100%; }
+.quadro-kanban .coluna-lista {
+  /* Lista em coluna: os cartões mantêm a altura inteira e a lista rola. */
+  display: flex; flex-direction: column;
+  flex: 1; min-height: 0; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .25) transparent;
+}
+.quadro-kanban .coluna-lista > * { flex: none; }
+.quadro-kanban .coluna-lista::-webkit-scrollbar { width: 8px; }
+.quadro-kanban .coluna-lista::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .2); border-radius: 8px; }
+@media (max-width: 760px) {
+  .quadro-kanban { height: auto; }
+  .quadro-kanban .coluna-lista { overflow: visible; }
+}
+/* Lembrete do checklist: roxo, no modelo do "Venceu em".
+   Futuro = contorno; chegou (hoje ou já passou) = roxo cheio. */
+.cartao-rodape .cartao-lembrete { color: #6d28d9; background: transparent; box-shadow: inset 0 0 0 1px #7c3aed; }
+.cartao-rodape .cartao-lembrete.chegou { color: #fff; background: #7c3aed; box-shadow: none; }
+
+/* Situação em botões (chips) no filtro do quadro */
+.kanban-filtros .linha-situacao {
+  grid-column: 1 / -1;
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: var(--esp-3);
+}
+.filtro-situacao { margin: 0; padding: 0; border: 0; }
+.filtro-situacao legend { padding: 0; margin-bottom: 4px; color: var(--texto-suave); font-size: .75rem; font-weight: 600; }
+.chips-situacao { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-situacao {
+  --cor-chip: #a1a1aa;
+  position: relative;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 38px; padding: 6px 12px;
+  color: var(--texto);
+  background: rgb(255 255 255 / .05);
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--raio-p);
+  font-size: .88rem; font-weight: 600;
+  cursor: pointer; user-select: none;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.chip-situacao input { position: absolute; opacity: 0; pointer-events: none; }
+.chip-situacao:hover { background: rgb(255 255 255 / .1); }
+.chip-situacao:has(input:focus-visible) { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.chip-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--cor-chip); }
+.chip-total {
+  min-width: 22px; padding: 1px 7px;
+  color: var(--texto-suave); background: rgb(255 255 255 / .08);
+  border-radius: 999px; font-size: .75rem; text-align: center;
+}
+.chip-todas { --cor-chip: #e4e4e7; }
+.chip-pendente { --cor-chip: #a1a1aa; }
+.chip-andamento { --cor-chip: #3b82f6; }
+.chip-concluida { --cor-chip: #22c55e; }
+/* Selecionado: fundo na cor da situação */
+.chip-situacao:has(input:checked) {
+  color: #fff;
+  background: color-mix(in srgb, var(--cor-chip) 22%, transparent);
+  border-color: var(--cor-chip);
+}
+.chip-todas:has(input:checked) { color: var(--texto-escuro); background: #fff; border-color: #fff; }
+.chip-situacao:has(input:checked) .chip-total { color: inherit; background: rgb(255 255 255 / .18); }
+.chip-todas:has(input:checked) .chip-total { background: rgb(0 0 0 / .08); }
+
+/* =========================================================================
+   Barra de filtros "soft" (quadro, Consulta e Administração)
+   Mais compacta, numa linha só quando cabe, campos escuros e suaves.
+   ========================================================================= */
+.consulta-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  background: rgb(255 255 255 / .03);
+  border: 1px solid rgb(255 255 255 / .07);
+  border-radius: 12px;
+}
+.consulta-filtros .filtro { flex: 0 1 150px; gap: 5px; }
+.consulta-filtros .filtro-texto { flex: 1 1 240px; max-width: 320px; grid-column: auto; }
+.consulta-filtros .filtro > span,
+.filtro-situacao legend {
+  color: rgb(255 255 255 / .5);
+  font-size: .68rem; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase;
+}
+.consulta-filtros .filtro input,
+.consulta-filtros .filtro select {
+  min-height: 34px;
+  padding: 5px 10px;
+  color: var(--texto);
+  background-color: rgb(255 255 255 / .06);
+  border: 1px solid rgb(255 255 255 / .1);
+  border-radius: 8px;
+  font-size: .88rem;
+  color-scheme: dark;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+.consulta-filtros .filtro input::placeholder { color: rgb(255 255 255 / .38); }
+.consulta-filtros .filtro input:hover,
+.consulta-filtros .filtro select:hover { background-color: rgb(255 255 255 / .09); }
+.consulta-filtros .filtro input:focus,
+.consulta-filtros .filtro select:focus {
+  border-color: rgb(96 165 250 / .7);
+  box-shadow: 0 0 0 3px rgb(96 165 250 / .15);
+  outline: none;
+}
+.consulta-filtros .filtro select option { color: #111; background: #fff; }
+.consulta-filtros .filtro-acoes { align-items: center; margin-left: auto; }
+.consulta-filtros .filtro-acoes .botao-acao,
+.consulta-filtros .filtro-acoes .botao-secundario { min-height: 34px; padding: 5px 14px; font-size: .85rem; }
+.consulta-filtros .botao-secundario {
+  background: transparent;
+  border-color: rgb(255 255 255 / .12);
+}
+
+/* Quadro: Situação em botões na mesma linha, quando couber */
+.kanban-filtros .linha-situacao {
+  grid-column: auto;
+  flex: 1 1 520px;
+  align-items: flex-end;
+}
+.kanban-filtros .filtro-acoes { margin-left: auto; }
+.filtro-situacao legend { margin-bottom: 5px; }
+.chips-situacao { gap: 6px; }
+.chip-situacao {
+  min-height: 34px;
+  padding: 4px 10px;
+  gap: 7px;
+  background: rgb(255 255 255 / .04);
+  border-color: rgb(255 255 255 / .1);
+  border-radius: 8px;
+  font-size: .82rem;
+}
+.chip-total { min-width: 20px; padding: 0 6px; font-size: .7rem; }
+.chip-todas:has(input:checked) { color: var(--texto); background: rgb(255 255 255 / .14); border-color: rgb(255 255 255 / .35); }
+.chip-todas:has(input:checked) .chip-total { background: rgb(255 255 255 / .15); }
+.kanban-filtro-resultado { color: rgb(255 255 255 / .45); font-size: .75rem; }
+.kanban-filtros .linha-situacao { flex: 1 1 auto; }
+.kanban-filtros .filtro-situacao { flex: 0 0 auto; min-width: 0; }
+.kanban-filtros .chips-situacao { flex-wrap: nowrap; }
+.chip-situacao { white-space: nowrap; }
+
+/* =========================================================================
+   Caixa de entrada "soft": busca, Recebidas/Enviadas, filtro lateral e lista
+   ========================================================================= */
+.campo-busca {
+  min-height: 34px;
+  padding: 5px 12px;
+  color: var(--texto);
+  background: rgb(255 255 255 / .06);
+  border: 1px solid rgb(255 255 255 / .1);
+  border-radius: 8px;
+  font-size: .88rem;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+.campo-busca::placeholder { color: rgb(255 255 255 / .38); }
+.campo-busca:hover { background: rgb(255 255 255 / .09); }
+.campo-busca:focus { border-color: rgb(96 165 250 / .7); box-shadow: 0 0 0 3px rgb(96 165 250 / .15); outline: none; }
+
+.segmentado {
+  padding: 3px;
+  background: rgb(255 255 255 / .04);
+  border: 1px solid rgb(255 255 255 / .08);
+  border-radius: 10px;
+}
+.segmentado button { padding: 5px 14px; border-radius: 7px; font-size: .86rem; }
+.segmentado button:hover:not(.ativo) { color: var(--texto); background: rgb(255 255 255 / .06); }
+.segmentado button.ativo { color: var(--texto); background: rgb(255 255 255 / .14); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); }
+
+.inbox-filtros {
+  padding: 12px 10px;
+  background: rgb(255 255 255 / .03);
+  border: 1px solid rgb(255 255 255 / .07);
+  border-radius: 12px;
+  gap: 2px;
+}
+.inbox-filtros h2 { margin: 0 6px 6px; color: rgb(255 255 255 / .5); font-size: .68rem; letter-spacing: .06em; }
+.inbox-filtros button {
+  position: relative;
+  padding: 6px 10px;
+  color: rgb(255 255 255 / .75);
+  border-radius: 8px;
+  font-size: .88rem;
+}
+.inbox-filtros button:hover { color: var(--texto); background: rgb(255 255 255 / .06); }
+.inbox-filtros button.ativo {
+  color: var(--texto);
+  background: rgb(255 255 255 / .1);
+  font-weight: 600;
+}
+.inbox-filtros button.ativo::before {
+  content: '';
+  position: absolute; left: 0; top: 7px; bottom: 7px;
+  width: 3px; border-radius: 3px;
+  background: var(--marca);
+}
+
+.lista-inbox {
+  background: rgb(255 255 255 / .03);
+  border: 1px solid rgb(255 255 255 / .07);
+  border-radius: 12px;
+}
+.item-inbox { border-bottom-color: rgb(255 255 255 / .05); }
+.item-inbox:hover { background: rgb(255 255 255 / .04); }
+
+/* Situação que se ajusta ao espaço: com pouco espaço (zoom ou tela menor)
+   não quebra linha; os botões mostram só o ponto e o número, e o nome
+   aparece num balão ao passar o mouse. */
+.kanban-filtros .linha-situacao {
+  container-type: inline-size;
+  flex: 1 1 300px;
+  min-width: 300px;
+}
+.kanban-filtros .linha-situacao .filtro-situacao { min-width: 0; }
+.chip-situacao[data-dica]::after {
+  content: attr(data-dica);
+  position: absolute; left: 50%; bottom: calc(100% + 8px);
+  transform: translate(-50%, 4px);
+  padding: 5px 9px;
+  color: #fff; background: rgb(24 24 27 / .96);
+  border: 1px solid rgb(255 255 255 / .12);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+  font-size: .75rem; font-weight: 600; white-space: nowrap;
+  opacity: 0; pointer-events: none; visibility: hidden;
+  transition: opacity .12s, transform .12s;
+  z-index: 5;
+}
+@container (max-width: 780px) {
+  .chip-situacao { padding: 4px 8px; gap: 6px; }
+  .chip-situacao .chip-rotulo {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .chip-situacao:hover::after,
+  .chip-situacao:has(input:focus-visible)::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+  .kanban-filtros .kanban-filtro-resultado { display: none; }
+}
+/* "Limpar filtros" sempre só com o ícone (o nome aparece ao passar o mouse). */
+.botao-limpar-filtros { position: relative; width: 34px; padding: 0 !important; justify-content: center; flex: none; }
+.botao-limpar-filtros .limpar-texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Os botões de situação nunca encolhem por baixo do "Limpar": ou cabem
+   inteiros, ou viram a versão compacta (regra @container acima). */
+.kanban-filtros .linha-situacao .filtro-situacao { flex: 0 0 auto; }
+.kanban-filtros .linha-situacao .filtro-acoes { flex: none; white-space: nowrap; }
+.botao-limpar-filtros { display: inline-flex; align-items: center; gap: 6px; }
+.botao-limpar-filtros .limpar-icone { font-size: .8rem; opacity: .7; }
+
+/* Bases menores: os campos cabem numa linha com zoom; crescem quando sobra espaço. */
+.kanban-filtros .filtro { flex: 1 1 120px; max-width: 170px; }
+.kanban-filtros .filtro-texto { flex: 1 1 200px; max-width: 320px; }
+.kanban-filtros .linha-situacao { flex: 1 1 300px; min-width: 300px; max-width: none; }
+
+/* Caixa de entrada: colunas Prazo/Lembrete e Conclusão */
+.item-inbox,
+.inbox-cabecalho {
+  grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.25fr) minmax(0, .85fr) minmax(0, .85fr) 150px;
+}
+.etiquetas-prazo { display: flex; flex-wrap: wrap; gap: 4px; }
+.etiqueta-prazo {
+  display: inline-block;
+  padding: 1px 7px;
+  color: var(--texto-suave);
+  background: rgb(255 255 255 / .07);
+  border-radius: 6px;
+  font-size: .74rem; font-weight: 600; white-space: nowrap;
+}
+.etiqueta-prazo.atrasada { color: #fff; background: #ea580c; }
+.etiqueta-prazo.venceu { color: #fdba74; background: transparent; box-shadow: inset 0 0 0 1px #ea580c; }
+.etiqueta-prazo.hoje { color: #1c1917; background: #facc15; }
+.etiqueta-prazo.plano { color: #93c5fd; background: rgb(37 99 235 / .15); }
+.etiqueta-prazo.plano.hoje { color: #1c1917; background: #facc15; }
+.etiqueta-prazo.lembrete { color: #c4b5fd; background: transparent; box-shadow: inset 0 0 0 1px #7c3aed; }
+.etiqueta-prazo.lembrete.chegou { color: #fff; background: #7c3aed; box-shadow: none; }
+.etiqueta-prazo.neutra { opacity: .6; }
+
+/* Tarefa modelo */
+.selo-modelo { color: #fff; background: #0d9488; }
+
+
+/* Quadro com 7 colunas: largura mínima por coluna e rolagem para a direita
+   dentro do quadro (o topo da página e os filtros ficam parados). */
+.quadro-kanban {
+  grid-template-columns: repeat(7, minmax(280px, 1fr));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+.quadro-kanban .coluna-kanban { scroll-snap-align: start; }
+.quadro-kanban::-webkit-scrollbar { height: 10px; }
+.quadro-kanban::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .2); border-radius: 999px; }
+.coluna-hoje .coluna-total { color: #1c1917; }
+
+/* Administração > Auditoria */
+.auditoria-tabela { min-width: 900px; }
+.auditoria-quando, .auditoria-ip { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.auditoria-ip { opacity: .75; }
+.auditoria-detalhe {
+  max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: .85em; opacity: .85;
+}
+.auditoria-rodape { display: flex; justify-content: center; padding: 12px 0; }

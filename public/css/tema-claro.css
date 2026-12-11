@@ -1,0 +1,333 @@
+/* =========================================================================
+   Tema claro "GlassWhite" — vale com <html class="tema-glass tema-claro">.
+   O botão do topo (js/tema.js) alterna entre escuro (Glass) e claro.
+
+   1) Parte automática: cada regra dos outros CSS que usa branco translúcido
+      (pensado para fundo escuro) ganha a versão em grafite translúcido, e
+      texto em tom pastel (azul, vermelho, roxo...) ganha o mesmo tom mais
+      escuro.
+      Gerada por script a partir de base.css, kanban.css, modais.css e
+      tema-glass.css. Usa :where(.tema-claro) para não mudar a
+      especificidade: só vence a própria regra original (este arquivo carrega
+      por último) e estados como :hover continuam valendo. Se um CSS novo
+      usar rgb(255 255 255 / x), acrescente aqui a versão
+      rgb(15 23 42 / x) do mesmo seletor.
+   ========================================================================= */
+
+:where(.tema-claro) .mensagem { color: #b91c1c; }
+:where(.tema-claro) .botao-sair:hover { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .botao-ativar-som { color: #a16207; }
+:where(.tema-claro) .botao-sino:hover,
+:where(.tema-claro) .botao-sino[aria-expanded="true"] { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .aba-criar:hover { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .linha-tarefa:hover { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .admin-tabela td button,
+:where(.tema-claro) .admin-form-acoes button:not(.botao-principal),
+:where(.tema-claro) #admin-assuntos { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .admin-tabela td button:hover,
+:where(.tema-claro) .admin-form-acoes button:hover,
+:where(.tema-claro) #admin-assuntos:hover { background: rgb(15 23 42 / 0.105); }
+:where(.tema-claro) #admin-mensagem { color: #15803d; }
+:where(.tema-claro) #admin-mensagem.erro { color: #b91c1c; }
+:where(.tema-claro) .responsavel-item { background: rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .admin-perfis-extras { border: 1px solid rgb(15 23 42 / 0.105); }
+:where(.tema-claro) .botao-secundario:hover { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .link-acao { color: #1d4ed8; }
+:where(.tema-claro) .segmentado { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .coluna-kanban { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .coluna-kanban.sobre { background: rgb(15 23 42 / 0.084); }
+:where(.tema-claro) .inbox-filtros button:hover { background: rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .item-inbox:hover { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .urgentes-aviso p { color: #b91c1c; }
+:where(.tema-claro) .urgente-icone { background: rgb(15 23 42 / 0.112); }
+:where(.tema-claro) .reunioes-icone .icone { color: #0f766e; }
+:where(.tema-claro) .linha-reuniao:hover { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .reuniao-data { color: #0f766e; }
+:where(.tema-claro) .consulta-tabela tbody tr:hover { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .bi-barra { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .cabecalho-ordenar:hover { background: rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .cabecalho-ordenar.ativa .seta-ordem { color: #1d4ed8; }
+:where(.tema-claro) .quadro-kanban .coluna-lista { scrollbar-color: rgb(15 23 42 / 0.175) transparent; }
+:where(.tema-claro) .quadro-kanban .coluna-lista::-webkit-scrollbar-thumb { background: rgb(15 23 42 / 0.14); }
+:where(.tema-claro) .chip-situacao { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .chip-situacao:hover { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .chip-total { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .chip-situacao:has(input:checked) .chip-total { background: rgb(15 23 42 / 0.126); }
+:where(.tema-claro) .consulta-filtros { background: rgb(15 23 42 / 0.03); border: 1px solid rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .consulta-filtros .filtro > span,
+:where(.tema-claro) .filtro-situacao legend { color: rgb(15 23 42 / 0.62); }
+:where(.tema-claro) .consulta-filtros .filtro input,
+:where(.tema-claro) .consulta-filtros .filtro select { background-color: rgb(15 23 42 / 0.042); border: 1px solid rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .consulta-filtros .filtro input::placeholder { color: rgb(15 23 42 / 0.5); }
+:where(.tema-claro) .consulta-filtros .filtro input:hover,
+:where(.tema-claro) .consulta-filtros .filtro select:hover { background-color: rgb(15 23 42 / 0.063); }
+:where(.tema-claro) .consulta-filtros .botao-secundario { border-color: rgb(15 23 42 / 0.084); }
+:where(.tema-claro) .chip-situacao { background: rgb(15 23 42 / 0.03); border-color: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .chip-todas:has(input:checked) { background: rgb(15 23 42 / 0.098); border-color: rgb(15 23 42 / 0.245); }
+:where(.tema-claro) .chip-todas:has(input:checked) .chip-total { background: rgb(15 23 42 / 0.105); }
+:where(.tema-claro) .kanban-filtro-resultado { color: rgb(15 23 42 / 0.57); }
+:where(.tema-claro) .campo-busca { background: rgb(15 23 42 / 0.042); border: 1px solid rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .campo-busca::placeholder { color: rgb(15 23 42 / 0.5); }
+:where(.tema-claro) .campo-busca:hover { background: rgb(15 23 42 / 0.063); }
+:where(.tema-claro) .segmentado { background: rgb(15 23 42 / 0.03); border: 1px solid rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .segmentado button:hover:not(.ativo) { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .segmentado button.ativo { background: rgb(15 23 42 / 0.098); box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.084); }
+:where(.tema-claro) .inbox-filtros { background: rgb(15 23 42 / 0.03); border: 1px solid rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .inbox-filtros h2 { color: rgb(15 23 42 / 0.62); }
+:where(.tema-claro) .inbox-filtros button { color: rgb(15 23 42 / 0.87); }
+:where(.tema-claro) .inbox-filtros button:hover { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .inbox-filtros button.ativo { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .lista-inbox { background: rgb(15 23 42 / 0.03); border: 1px solid rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .item-inbox { border-bottom-color: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .item-inbox:hover { background: rgb(15 23 42 / 0.03); }
+:where(.tema-claro) .chip-situacao[data-dica]::after { border: 1px solid rgb(15 23 42 / 0.084); }
+:where(.tema-claro) .etiqueta-prazo { background: rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .etiqueta-prazo.venceu { color: #c2410c; }
+:where(.tema-claro) .etiqueta-prazo.plano { color: #1d4ed8; }
+:where(.tema-claro) .etiqueta-prazo.lembrete { color: #6d28d9; }
+:where(.tema-claro) .quadro-kanban::-webkit-scrollbar-thumb { background: rgb(15 23 42 / 0.14); }
+:where(.tema-claro) .chip-escolha { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .chip-escolha:hover { background: rgb(15 23 42 / 0.084); }
+:where(.tema-claro) .opcoes-radio.prioridade { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .dica-urgente { color: #b91c1c; }
+:where(.tema-claro) .lista-checklist li,
+:where(.tema-claro) .lista-anexos-novos li { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .lista-checklist button:hover,
+:where(.tema-claro) .lista-anexos-novos button:hover { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .detalhe-recorrencia .link-acao { color: #b91c1c; }
+:where(.tema-claro) .detalhe-fechar { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .detalhe-fechar:hover { background: rgb(15 23 42 / 0.112); }
+:where(.tema-claro) .detalhe-meta-item { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .detalhe-erro { color: #b91c1c; }
+:where(.tema-claro) .conversa-mensagem { background: rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .detalhe-destino li { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .checklist-progresso { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .detalhe-anexos a { color: #1d4ed8; }
+:where(.tema-claro) .modal-reuniao .detalhe-painel { border-color: rgb(15 23 42 / 0.105); }
+:where(.tema-claro) .chips-vazio { color: #1e40af; }
+:where(.tema-claro) .opcao-pessoa:hover { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .opcao-pessoa small { color: #1e40af; }
+:where(.tema-claro) .reuniao-link a { color: #1e40af; }
+:where(.tema-claro) .botao-perigo { color: #b91c1c; }
+:where(.tema-claro) .mencao { color: #6d28d9; }
+:where(.tema-claro) .botao-modelo { color: #0f766e; }
+:where(.tema-claro) .copiar-botao { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .copiar-botao:hover { background: rgb(15 23 42 / 0.084); }
+:where(.tema-claro) .opcao-finalizar { background: rgb(15 23 42 / 0.03); }
+:where(.tema-claro) .botao-lapis:hover,
+:where(.tema-claro) .botao-lapis:focus-visible { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .reuniao-alteracoes li { background: rgb(15 23 42 / 0.03); }
+:where(.tema-claro) .detalhe-destino .link-remover { color: #b91c1c; }
+:where(.tema-claro) .dia-semana span { border: 1px solid rgb(15 23 42 / 0.154); }
+:where(.tema-claro) .botao-mini-prazo { color: #1d4ed8; }
+:where(.tema-claro) .botao-cancelar-tarefa { color: #b91c1c; }
+:where(.tema-claro) .detalhe-checklist li.arrastando { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .checklist-lembrete { color: #1d4ed8; }
+:where(.tema-claro) .botao-lembrete.ativo { color: #1d4ed8; }
+:where(.tema-claro) .vincular-pessoa:hover { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .lembrete-texto { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .barra-formatacao button { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .barra-formatacao button:hover { background: rgb(15 23 42 / 0.098); }
+:where(.tema-claro) .link-descricao { color: #1d4ed8; }
+:where(.tema-claro) .link-descricao:hover { color: #1e40af; }
+:where(.tema-claro) .detalhe-recorrencia .link-acao:not(:last-child) { color: #6d28d9; }
+:where(.tema-claro) .checklist-rolagem::-webkit-scrollbar-thumb { background: rgb(15 23 42 / 0.126); }
+:where(.tema-claro) .item-modelo:hover,
+:where(.tema-claro) .item-modelo:focus-visible { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .item-modelo-itens { background: rgb(15 23 42 / 0.049); }
+:where(.tema-claro) .botao-mais:hover,
+:where(.tema-claro) .botao-mais[aria-expanded="true"] { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .menu-mais-item:hover,
+:where(.tema-claro) .menu-mais-item:focus-visible { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .menu-mais-item.perigo { color: #b91c1c; }
+:where(.tema-claro) .aba-conversa-total { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .aba-conversa.ativa .aba-conversa-total { background: rgb(15 23 42 / 0.14); }
+.tema-glass:where(.tema-claro) .pagina-app::before { background: radial-gradient(40vw 40vw at 6% 8%, rgb(227 16 26 / .1), transparent 70%),
+    radial-gradient(36vw 36vw at 94% 40%, rgb(15 23 42 / 0.03), transparent 70%); }
+.tema-glass:where(.tema-claro) .aba.ativa { background: rgb(15 23 42 / 0.644); }
+.tema-glass:where(.tema-claro) .aba-criar { border-color: rgb(15 23 42 / 0.126); }
+.tema-glass:where(.tema-claro) .avatar { box-shadow: 0 0 0 2px rgb(15 23 42 / 0.084); }
+.tema-glass:where(.tema-claro) .coluna-kanban { background: rgb(15 23 42 / 0.03); }
+.tema-glass:where(.tema-claro) .coluna-kanban.sobre { background: rgb(15 23 42 / 0.07); }
+.tema-glass:where(.tema-claro) .cartao-tarefa:hover { background: rgb(15 23 42 / 0.672); }
+.tema-glass:where(.tema-claro) .detalhe-painel,
+.tema-glass:where(.tema-claro) .criar-secao,
+.tema-glass:where(.tema-claro) .detalhe-meta-item { background: rgb(15 23 42 / 0.03); }
+.tema-glass:where(.tema-claro) .painel-notificacoes { border: 1px solid rgb(15 23 42 / 0.42); }
+.tema-glass:where(.tema-claro) .toast { background: rgb(15 23 42 / 0.602); border: 1px solid rgb(15 23 42 / 0.42); }
+.tema-glass:where(.tema-claro) ::-webkit-scrollbar-thumb { background: rgb(15 23 42 / 0.126); }
+:where(.tema-claro) .botao-tema:hover { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .trn-pagina .botao { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .trn-pagina .botao:hover { background: rgb(15 23 42 / 0.098); }
+:where(.tema-claro) .trn-pagina .botao-perigo { color: #b91c1c; }
+:where(.tema-claro) .trn-busca-campo { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .trn-chip { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .trn-chip:hover { background: rgb(15 23 42 / 0.098); }
+:where(.tema-claro) .trn-voltar:hover { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .trn-descricao { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .trn-descricao-texto a { color: #1d4ed8; }
+:where(.tema-claro) .trn-lateral-lista { scrollbar-color: rgb(15 23 42 / 0.175) transparent; }
+:where(.tema-claro) .trn-lateral-lista::-webkit-scrollbar-thumb { background: rgb(15 23 42 / 0.14); }
+:where(.tema-claro) .trn-proximo:hover { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .trn-guia { background: rgb(15 23 42 / 0.03); }
+:where(.tema-claro) .trn-guia-indice a { background: rgb(15 23 42 / 0.035); }
+:where(.tema-claro) .trn-guia-indice a:hover { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .para-todos { color: #15803d; }
+:where(.tema-claro) .para-gestores { color: #1d4ed8; }
+:where(.tema-claro) .para-administradores { color: #b91c1c; }
+:where(.tema-claro) .trn-guia-passos li { background: rgb(15 23 42 / 0.03); }
+:where(.tema-claro) .trn-form input:not([type=file]),
+:where(.tema-claro) .trn-form textarea { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .trn-zona { background: rgb(15 23 42 / 0.03); }
+:where(.tema-claro) .trn-zona-acao { color: #1d4ed8; }
+:where(.tema-claro) .trn-capa-previa { background: rgb(15 23 42 / 0.042); }
+:where(.tema-claro) .trn-form .botao-pequeno { background: rgb(15 23 42 / 0.056); }
+:where(.tema-claro) .trn-progresso-trilho { background: rgb(15 23 42 / 0.07); }
+:where(.tema-claro) .trn-erro { color: #b91c1c; }
+:where(.tema-claro) .trn-modal .modal-acoes .botao { background: rgb(15 23 42 / 0.056); }
+
+/* =========================================================================
+   2) Ajustes feitos à mão (vêm depois, então vencem a parte automática)
+   ========================================================================= */
+
+html.tema-claro {
+  color-scheme: light;
+  --fundo: #eef1f5;
+  --superficie: #ffffff;
+  --painel: rgb(255 255 255 / .82);
+  --painel-forte: rgb(255 255 255 / .96);
+  --linha: rgb(15 23 42 / .09);
+  --linha-forte: rgb(15 23 42 / .16);
+  --cartao: #ffffff;
+  --cartao-hover: #ffffff;
+  --borda: #d4d4d8;
+  --texto: #18181b;
+  --texto-suave: #5f6270;
+  --vidro: rgb(255 255 255 / .62);
+  --vidro-forte: rgb(255 255 255 / .88);
+  --vidro-borda: rgb(15 23 42 / .08);
+  --vidro-brilho: inset 0 1px 0 rgb(255 255 255 / .9);
+  --vidro-claro: #ffffff;
+  --sombra: 0 1px 3px rgb(15 23 42 / .08);
+  --sombra-g: 0 18px 45px rgb(15 23 42 / .14);
+  --sombra-suave: 0 4px 18px rgb(15 23 42 / .06);
+  --campo-borda: rgb(15 23 42 / .14);
+}
+
+/* ---------- Fundo: claro, com a imagem bem suave e manchas de cor ---------- */
+.tema-glass.tema-claro .pagina-app {
+  background:
+    linear-gradient(160deg, rgb(248 249 252 / .93), rgb(234 238 244 / .96)),
+    #eef1f5 url('/img/fundo.jpg') center / cover fixed no-repeat;
+}
+.tema-glass.tema-claro .pagina-app::before {
+  background:
+    radial-gradient(40vw 40vw at 6% 8%, rgb(227 16 26 / .07), transparent 70%),
+    radial-gradient(36vw 36vw at 94% 40%, rgb(59 130 246 / .07), transparent 70%);
+}
+
+/* ---------- Topo e abas ---------- */
+.tema-glass.tema-claro .topo { background: rgb(255 255 255 / .72); }
+.tema-glass.tema-claro .marca { background: rgb(255 255 255 / .9); }
+.tema-glass.tema-claro .navegacao { background: rgb(255 255 255 / .5); }
+.tema-glass.tema-claro .aba {
+  color: var(--texto);
+  background: rgb(255 255 255 / .75);
+  border-color: var(--vidro-borda);
+  box-shadow: 0 1px 2px rgb(15 23 42 / .05);
+}
+.tema-glass.tema-claro .aba:hover { background: #fff; }
+.tema-glass.tema-claro .aba.ativa { color: #fff; background: #1f2937; border-color: transparent; }
+.tema-glass.tema-claro .aba.ativa .icone { color: #fca5a5; }
+.tema-glass.tema-claro .aba-criar,
+.tema-glass.tema-claro .aba-criar:hover { color: #fff; background: linear-gradient(135deg, var(--marca), var(--marca-escura)); }
+.tema-glass.tema-claro .aba-urgentes.tem-urgentes { color: #fff; }
+.tema-glass.tema-claro .botao-sair,
+.tema-glass.tema-claro .botao-sino,
+.tema-glass.tema-claro .botao-tema { color: var(--texto); background: rgb(255 255 255 / .75); border-color: var(--vidro-borda); }
+.tema-claro .botao-tema:hover { background: #fff; }
+.tema-glass.tema-claro .avatar { box-shadow: 0 0 0 2px rgb(15 23 42 / .08); }
+
+/* ---------- Painéis e quadro ---------- */
+.tema-glass.tema-claro .coluna-kanban { background: rgb(255 255 255 / .5); }
+.tema-glass.tema-claro .coluna-kanban.sobre { background: rgb(255 255 255 / .85); }
+.tema-glass.tema-claro .cartao-tarefa { background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / .08), 0 0 0 1px rgb(15 23 42 / .04); }
+.tema-glass.tema-claro .cartao-tarefa:hover { background: #fff; box-shadow: 0 8px 22px rgb(15 23 42 / .12), 0 0 0 1px rgb(15 23 42 / .05); }
+
+/* Campos: brancos com borda fina (no escuro a borda era o contraste). */
+.tema-claro :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea):not(.checklist-edicao) {
+  border-color: var(--campo-borda);
+}
+.tema-claro :is(input:not([type=checkbox]):not([type=radio]), select, textarea):focus { border-color: #60a5fa; }
+.tema-claro .copiar-campo { border-color: var(--campo-borda); }
+.tema-claro .copiar-campo input { border: 0; }
+
+/* ---------- Janelas (modais) ---------- */
+.tema-glass.tema-claro dialog::backdrop { background: rgb(15 23 42 / .28); }
+.tema-glass.tema-claro .modal-criar,
+.tema-glass.tema-claro .modal-detalhe-tarefa,
+.tema-glass.tema-claro .modal-pequeno,
+.tema-glass.tema-claro .admin-dialog,
+.tema-glass.tema-claro .modal-reuniao,
+.tema-glass.tema-claro .modal-escolher-modelo {
+  background: rgb(250 251 253 / .9);
+  border: 1px solid rgb(255 255 255 / .8);
+  box-shadow: 0 30px 80px rgb(15 23 42 / .22);
+}
+.tema-claro .criar-secao,
+.tema-claro .bloco-recorrencia,
+.tema-claro .detalhe-painel,
+.tema-claro .detalhe-meta-item,
+.tema-claro .opcoes-pessoas { background: rgb(255 255 255 / .75); border-color: var(--linha); }
+.tema-claro .criar-atalhos { border-bottom-color: var(--linha); }
+.tema-claro .botao-modelo { color: #0f766e; background: rgb(13 148 136 / .08); border-color: rgb(13 148 136 / .3); }
+.tema-claro .botao-modelo:hover { background: rgb(13 148 136 / .14); }
+.tema-claro .botao-modelo-contador { background: rgb(13 148 136 / .14); }
+.tema-claro .item-modelo.escolhido,
+.tema-claro .item-modelo:focus-visible { box-shadow: inset 3px 0 0 #0d9488; }
+.tema-claro .modal-lembrete-reuniao .lembrete-icone { color: #0d9488; }
+
+/* Reunião (agendar/ver): claro como as outras janelas */
+.tema-claro .modal-reuniao .detalhe-painel,
+.tema-claro .modal-reuniao .detalhe-meta-item { background: rgb(255 255 255 / .75); border-color: var(--linha); }
+
+/* ---------- Avisos (já eram claros no tema escuro) ---------- */
+.tema-glass.tema-claro .toast { background: rgb(255 255 255 / .92); border-color: var(--linha); box-shadow: 0 10px 30px rgb(15 23 42 / .14); }
+.tema-glass.tema-claro .painel-notificacoes { background: rgb(255 255 255 / .97); border-color: var(--linha); box-shadow: 0 20px 50px rgb(15 23 42 / .18); }
+
+/* Barras de rolagem */
+.tema-glass.tema-claro ::-webkit-scrollbar-thumb { background: rgb(15 23 42 / .18); background-clip: padding-box; }
+
+/* Menções com fundo cheio (eu, @TODOS): texto branco também no claro */
+.tema-claro .mencao-eu,
+.tema-claro .mencao-todos { color: #fff; }
+
+/* Consulta: parte "resto" dos medidores (no escuro é cinza-escuro) */
+.tema-claro .bi-geral { --resto: #d4d4d8; }
+
+/* Urgentes: no claro o cartão fica vermelho cheio (com vidro branco o texto
+   branco sumia), ícone e relógio bem visíveis. */
+.tema-glass.tema-claro .cartao-urgente {
+  color: #fff;
+  background: linear-gradient(90deg, #b91c1c, #dc2626);
+  border-color: transparent;
+  box-shadow: 0 6px 20px rgb(220 38 38 / .28);
+}
+.tema-glass.tema-claro .cartao-urgente:hover { box-shadow: 0 10px 26px rgb(220 38 38 / .38); }
+.tema-claro .urgente-icone { background: rgb(255 255 255 / .18); }
+.tema-claro .urgente-corpo small { color: #fee2e2; }
+.tema-claro .urgente-corpo .urgente-responsavel { color: #fff; }
+.tema-claro .timer.aguardando { color: #fff; background: rgb(0 0 0 / .22); }
+.tema-claro .urgentes-legenda .ok::before { box-shadow: 0 0 0 1.5px #b91c1c; }
+
+/* Painel Novidades */
+.tema-claro .novidades-selo { color: #1d5fae; background: rgb(37 125 224 / .12); }
+.tema-claro .novidades-dialog { box-shadow: 0 24px 60px rgb(15 23 42 / .18); }
+.tema-claro .novidades-dialog::backdrop { background: rgb(15 23 42 / .25); }
+
+/* Treinamentos */
+.tema-claro .trn-chip.ativo { color: #fff; background: #0f172a; }
+.tema-claro .trn-modal { box-shadow: 0 24px 60px rgb(15 23 42 / .18); }
+.tema-claro .trn-modal::backdrop { background: rgb(15 23 42 / .3); }
+.tema-claro .trn-capa { background: #e2e8f0; }
+.tema-claro .trn-guia-dicas { background: rgb(245 158 11 / .12); }

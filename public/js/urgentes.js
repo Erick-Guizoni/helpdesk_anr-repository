@@ -67,7 +67,7 @@ function criarCartao(item, { alertaMin, prazoMin, recebidoEm }) {
   const corpo = elemento('span', { classe: 'urgente-corpo' },
     elemento('strong', { texto: `#${item.tarefa_id} — ${item.titulo}` }),
     elemento('small', {
-      texto: [item.assunto, `Autor: ${item.autor}`, `Filial: ${item.empresa_origem}`]
+      texto: [item.setor, `Autor: ${item.autor}`, `Filial: ${item.empresa_origem}`]
         .filter(Boolean).join(' · ')
     }),
     elemento('small', {
@@ -139,7 +139,7 @@ export async function carregarUrgentes(conteudo) {
       elemento('header', { classe: 'tela-cabecalho' },
         elemento('div', {},
           elemento('h1', { texto: 'Urgentes' }),
-          elemento('p', { texto: 'Gestor avisado 2 min após a chegada; prazo de 5 min depois de aberta.' }))),
+          elemento('p', { texto: `Gestor avisado ${dados.alerta_gestor_min} min após a chegada; prazo de ${dados.prazo_min} min depois de aberta.` }))),
       elemento('div', { classe: 'urgentes-corpo' }, aviso, lista)));
 
   // Um único relógio para todos os cartões; para sozinho ao sair da aba.

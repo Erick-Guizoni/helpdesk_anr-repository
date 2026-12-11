@@ -26,7 +26,7 @@
 :root {
   color-scheme: dark;
 
-  --fonte: 'Poppins', system-ui, 'Segoe UI', sans-serif;
+  --fonte: 'Poppins', system-ui, 'Segoe UI', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
 
   /* Superfícies (tema escuro do app) */
   --fundo: #1c1c1f;
@@ -391,7 +391,7 @@ button:disabled { cursor: wait; opacity: .65; }
 .notif-lista { margin: 0; padding: 0; list-style: none; overflow-y: auto; }
 .notif-item {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 10px;
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: var(--esp-3);
   align-items: start;
   width: 100%;
@@ -856,3 +856,39 @@ input[type=time]::-webkit-calendar-picker-indicator:hover { background-color: rg
 }
 .admin-dialog label.opcao-extra[hidden] { display: none; }
 .admin-dialog .opcao-extra input { width: 16px; height: 16px; min-height: 0; padding: 0; flex: none; accent-color: #2563eb; }
+
+/* Avisos do Windows (linha no painel de notificações) */
+.notif-windows { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 8px var(--esp-4); font-size: .8rem; color: var(--texto-escuro-suave, #52525b); background: rgb(37 99 235 / .06); border-bottom: 1px solid var(--borda); }
+.notif-testar { padding: 3px 10px; color: var(--andamento); background: none; border: 1px solid rgb(37 99 235 / .35); border-radius: var(--raio-p); font-size: .78rem; font-weight: 600; cursor: pointer; }
+.notif-testar:hover { background: rgb(37 99 235 / .08); }
+
+/* Abas do sino: Pendentes / Lidas */
+.notif-abas { display: flex; gap: 4px; padding: 6px var(--esp-4) 0; border-bottom: 1px solid var(--borda); }
+.notif-aba {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 12px; color: var(--texto-escuro-suave); background: none;
+  border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  font-size: .85rem; font-weight: 600; cursor: pointer;
+}
+.notif-aba:hover { color: var(--texto-escuro); }
+.notif-aba.ativa { color: var(--andamento); border-bottom-color: var(--andamento); }
+.notif-aba-total { min-width: 20px; padding: 1px 6px; color: #fff; background: var(--andamento); border-radius: 999px; font-size: .72rem; text-align: center; }
+
+/* Linha da notificação com o botão "marcar como lida" */
+.notif-linha { position: relative; }
+.notif-linha .notif-item { padding-right: 48px; }
+.notif-marcar {
+  position: absolute; top: 50%; right: 10px; transform: translateY(-50%);
+  display: grid; place-items: center; width: 30px; height: 30px;
+  color: var(--andamento); background: #fff; border: 1px solid rgb(37 99 235 / .3);
+  border-radius: var(--raio-p); cursor: pointer; opacity: .75;
+}
+.notif-marcar .icone { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.notif-marcar:hover, .notif-marcar:focus-visible { opacity: 1; color: #fff; background: var(--andamento); }
+.notif-windows .notif-ligar { padding: 6px 10px; color: #fff; background: var(--andamento); border: 0; border-radius: 999px; font-weight: 600; font-size: .8rem; cursor: pointer; }
+
+/* Botão "Atualizar" na barra de abas */
+.aba-atualizar { margin-left: auto; }
+.aba-atualizar.girando .icone { animation: girar-atualizar .7s linear infinite; }
+@keyframes girar-atualizar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .aba-atualizar.girando .icone { animation: none; } }

@@ -1,8 +1,9 @@
-import { requisitar } from '/js/api.js';
+import { requisitar, definirUsuarioDaAba, contaTrocada } from '/js/api.js';
 import { elemento, toast, observarSom, liberarSom, tocarAlerta } from '/js/ui.js';
-import { iniciarEventos, aoAtualizar, avisarPendentes } from '/js/eventos.js';
+import { iniciarEventos, aoAtualizar, avisarPendentes, atualizarContadores } from '/js/eventos.js';
 import { iniciarSino, atualizarSino } from '/js/notificacoes.js';
 import { iniciarRoboUrgente, atualizarUrgentesDoRobo } from '/js/robo-urgente.js';
+import { iniciarFimExpediente } from '/js/fim-expediente.js';
 
 const conteudo = document.querySelector('#conteudo');
 let usuarioAtual = null;
@@ -25,8 +26,17 @@ function iniciais(nome) {
   return (primeira + ultima).toUpperCase();
 }
 
+// Avisos entre abas do mesmo navegador: login com outra conta ou saída.
+const canalSessao = 'BroadcastChannel' in window ? new BroadcastChannel('helpdesk-sessao') : null;
+canalSessao?.addEventListener('message', ({ data }) => {
+  if (!usuarioAtual || !data) return;
+  if (data.tipo === 'logout') window.location.replace('/login');
+  if (data.tipo === 'login' && String(data.usuarioId) !== String(usuarioAtual.id)) contaTrocada();
+});
+
 async function carregarUsuario() {
   const { usuario } = await requisitar('/api/me');
+  definirUsuarioDaAba(usuario.id);
 
   if (usuario.deve_trocar_senha) {
     window.location.replace('/login');
@@ -43,6 +53,12 @@ async function carregarUsuario() {
   // Consulta: administrador, gestor e perfis que enxergam todos os setores.
   if (consulta) consulta.hidden = !([1, 2].includes(usuario.perfil_id) || usuario.ve_todos_setores);
   if (admin) admin.hidden = usuario.perfil_id !== 1;
+  // Manutenções: só administradores.
+  const manutencoes = document.querySelector('[data-modulo="manutencoes"]');
+  if (manutencoes) manutencoes.hidden = usuario.perfil_id !== 1;
+  // Gerenciar modelos: administrador e perfis que enxergam todos os setores (GESTORES GERAL).
+  const modelos = document.querySelector('[data-modulo="modelos"]');
+  if (modelos) modelos.hidden = !(usuario.perfil_id === 1 || usuario.ve_todos_setores);
 
   return usuario;
 }
@@ -70,6 +86,24 @@ async function abrirModulo(modulo) {
     if (modulo === 'admin') {
       const { carregarAdministracaoCompleta } = await import('/js/administracao.js');
       await carregarAdministracaoCompleta(conteudo);
+      return;
+    }
+
+    if (modulo === 'treinamentos') {
+      const { carregarTreinamentos } = await import('/js/treinamentos.js');
+      await carregarTreinamentos(conteudo);
+      return;
+    }
+
+    if (modulo === 'manutencoes') {
+      const { carregarManutencoes } = await import('/js/manutencoes.js');
+      await carregarManutencoes(conteudo);
+      return;
+    }
+
+    if (modulo === 'modelos') {
+      const { carregarModelos } = await import('/js/modelos.js');
+      await carregarModelos(conteudo);
       return;
     }
 
@@ -129,7 +163,7 @@ botaoSom?.addEventListener('click', () => {
   setTimeout(() => tocarAlerta('aviso'), 150);
 });
 
-// Fechou o detalhe de uma tarefa: as notificações dela já contam como lidas.
+// Fechou o detalhe de uma tarefa: atualiza o sino (pode ter chegado algo novo).
 document.addEventListener('close', (evento) => {
   if (evento.target?.id === 'modal-detalhe-tarefa') atualizarSino();
 }, true);
@@ -137,6 +171,7 @@ document.addEventListener('close', (evento) => {
 document.querySelector('#sair')?.addEventListener('click', async () => {
   try {
     await requisitar('/api/auth/logout', { method: 'POST' });
+    canalSessao?.postMessage({ tipo: 'logout' });
     window.location.replace('/login');
   } catch {
     toast('Não foi possível sair. Tente novamente.', { tipo: 'erro' });
@@ -157,6 +192,19 @@ document.querySelectorAll('[data-modulo]').forEach((aba) => {
   aba.addEventListener('click', () => {
     if (!aba.hidden) abrirModulo(aba.dataset.modulo);
   });
+});
+
+// Botão "Atualizar": recarrega a tela aberta, os contadores e o sino.
+const botaoAtualizar = document.querySelector('#atualizar-tela');
+botaoAtualizar?.addEventListener('click', async () => {
+  if (botaoAtualizar.classList.contains('girando')) return;
+  botaoAtualizar.classList.add('girando');
+  try {
+    await Promise.all([abrirModulo(moduloAtual), atualizarContadores(), atualizarSino()]);
+    atualizarUrgentesDoRobo();
+  } finally {
+    setTimeout(() => botaoAtualizar.classList.remove('girando'), 400);
+  }
 });
 
 // O logo volta para a página inicial sem recarregar tudo.
@@ -180,10 +228,16 @@ aoAtualizar(() => {
     usuarioAtual = await carregarUsuario();
     if (!usuarioAtual) return;
     iniciarEventos({ abrirTarefa });
+    // Manutenção em andamento: mostra o robô ferreiro e não carrega o resto
+    // (o administrador pode entrar mesmo assim). Também mostra o aviso de
+    // manutenção programada no topo.
+    const { iniciarManutencao } = await import('/js/manutencao.js');
+    if (await iniciarManutencao(usuarioAtual)) return;
     const pendentes = await iniciarSino({ abrirTarefa });
     iniciarRoboUrgente({ abrirTarefa });
     await abrirModulo('home');
     avisarPendentes(pendentes);
+    iniciarFimExpediente({ abrirAtribuidas: () => abrirModulo('atribuidas') });
   } catch (erro) {
     console.error(erro);
     conteudo.replaceChildren(

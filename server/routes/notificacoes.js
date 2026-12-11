@@ -5,29 +5,42 @@ const { carregarUsuario } = require('../middleware/auth');
 const router = express.Router();
 router.use(carregarUsuario);
 
-// GET /api/notificacoes — sino do topo.
-// Devolve as 30 mais recentes (lidas e não lidas) e quantas ainda não foram lidas.
-// Serve também para quem estava com o app fechado ver o que chegou.
+// GET /api/notificacoes — sino do topo, em duas abas:
+//   pendentes: as não lidas (até 100, mais recentes primeiro)
+//   lidas:     as 40 lidas mais recentes
+// "notificacoes" junta as duas (formato antigo, para telas que ainda usam).
 router.get('/', async (req, res, next) => {
   try {
-    const [lista, contagem] = await Promise.all([
+    const campos = `n.id, n.tarefa_id, n.tipo, n.mensagem, n.criado_em, n.lida_em,
+                    (n.lida_em IS NOT NULL) AS lida`;
+    const [pendentes, lidas, contagem] = await Promise.all([
       pool.query(
-        `SELECT n.id, n.tarefa_id, n.tipo, n.mensagem, n.criado_em,
-                (n.lida_em IS NOT NULL) AS lida
-           FROM help001.notificacoes n
-          WHERE n.usuario_id = $1
+        `SELECT ${campos} FROM help001.notificacoes n
+          WHERE n.usuario_id = $1 AND n.lida_em IS NULL
           ORDER BY n.criado_em DESC, n.id DESC
-          LIMIT 30`,
+          LIMIT 100`,
         [req.usuarioAtual.id]
       ),
       pool.query(
-        `SELECT COUNT(*) AS total
+        `SELECT ${campos} FROM help001.notificacoes n
+          WHERE n.usuario_id = $1 AND n.lida_em IS NOT NULL
+          ORDER BY n.criado_em DESC, n.id DESC
+          LIMIT 40`,
+        [req.usuarioAtual.id]
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS total
            FROM help001.notificacoes
           WHERE usuario_id = $1 AND lida_em IS NULL`,
         [req.usuarioAtual.id]
       )
     ]);
-    res.json({ notificacoes: lista.rows, nao_lidas: contagem.rows[0].total });
+    res.json({
+      pendentes: pendentes.rows,
+      lidas: lidas.rows,
+      notificacoes: [...pendentes.rows, ...lidas.rows],
+      nao_lidas: contagem.rows[0].total
+    });
   } catch (erro) {
     next(erro);
   }

@@ -13,7 +13,7 @@ function conectar(req, res) {
 
   res.set({
     'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
+    'Cache-Control': 'no-store, no-transform',
     Connection: 'keep-alive'
   });
   res.flushHeaders();

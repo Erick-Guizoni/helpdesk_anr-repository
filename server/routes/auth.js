@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const rateLimit = require('express-rate-limit');
 const pool = require('../db');
+const { registrar } = require('../services/auditoria');
 const { exigirLogin, CAMPOS_ACESSO, aplicarAcesso } = require('../middleware/auth');
 
 const router = express.Router();
@@ -44,6 +45,13 @@ router.post('/login', limitarLogin, async (req, res, next) => {
       : false;
 
     if (!senhaCorreta) {
+      registrar({
+        usuarioId: conta?.id ?? null,
+        acao: 'Falha de login',
+        alvoNome: usuario.trim().slice(0, 60),
+        detalhe: conta && !conta.ativo ? { motivo: 'usuário inativo' } : null,
+        ip: req.ip
+      });
       return res.status(401).json({ erro: 'Usuário ou senha inválidos.' });
     }
 
@@ -52,6 +60,7 @@ router.post('/login', limitarLogin, async (req, res, next) => {
       if (erro) return next(erro);
 
       req.session.usuarioId = conta.id;
+      registrar({ usuarioId: conta.id, acao: 'Entrou', ip: req.ip });
       req.session.save((erroSalvar) => {
         if (erroSalvar) return next(erroSalvar);
 

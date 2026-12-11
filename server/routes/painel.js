@@ -22,12 +22,16 @@ router.get('/resumo', async (req, res, next) => {
       pool.query(
         `SELECT
            COUNT(*) FILTER (WHERE ${ABERTA}) AS em_aberto,
+           -- Atrasada = mesma regra do quadro: vencida e sem plano do
+           -- responsável para hoje ou depois.
            COUNT(*) FILTER (WHERE ${ABERTA}
-                              AND t.vencimento < current_date) AS atrasadas
+                              AND t.vencimento < current_date
+                              AND (ta.planejado_para IS NULL
+                                   OR ta.planejado_para < current_date)) AS atrasadas
          FROM help001.tarefa_atribuicoes ta
          JOIN help001.tarefa_destinos td ON td.id = ta.destino_id
          JOIN help001.tarefas t ON t.id = td.tarefa_id
-         WHERE ta.usuario_id = $1`,
+         WHERE ta.usuario_id = $1 AND NOT t.eh_modelo`,
         [usuarioId]
       ),
       pool.query(
@@ -49,14 +53,17 @@ router.get('/resumo', async (req, res, next) => {
       pool.query(
         `SELECT t.id AS tarefa_id, t.titulo, t.prioridade, t.vencimento,
                 ta.status AS status_atribuicao,
+                to_char(ta.planejado_para, 'YYYY-MM-DD') AS planejado_para,
                 criador.nome AS autor,
-                COALESCE(td.assunto_livre, assunto.nome) AS assunto
+                COALESCE(td.assunto_livre, assunto.nome) AS assunto,
+                setor.nome AS setor
            FROM help001.tarefa_atribuicoes ta
            JOIN help001.tarefa_destinos td ON td.id = ta.destino_id
            JOIN help001.tarefas t ON t.id = td.tarefa_id
            JOIN help001.usuarios criador ON criador.id = t.criador_id
            LEFT JOIN help001.assuntos assunto ON assunto.id = td.assunto_id
-          WHERE ta.usuario_id = $1 AND ${ABERTA}
+           JOIN help001.setores setor ON setor.id = td.setor_id
+          WHERE ta.usuario_id = $1 AND ${ABERTA} AND NOT t.eh_modelo
           ORDER BY (t.prioridade = 'URGENTE') DESC,
                    t.vencimento ASC NULLS LAST,
                    t.criado_em ASC

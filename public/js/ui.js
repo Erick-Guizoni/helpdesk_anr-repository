@@ -143,6 +143,7 @@ obterContexto();
 //   urgente  três sequências de dois tons (tarefa urgente chegou)
 //   gestor   bipes rápidos e agudos repetidos (urgente parada há 2 min)
 //   aviso    um "plim" curto (tarefa normal, resposta, reunião)
+//   reuniao  três bipes iguais (reunião começa em 5 minutos)
 const SONS = {
   urgente: { onda: 'square', volume: 0.18, notas: [
     [0, 988, 0.16], [0.18, 784, 0.22],
@@ -153,7 +154,8 @@ const SONS = {
     [0, 1175, 0.1], [0.14, 1175, 0.1], [0.28, 1175, 0.1],
     [0.8, 1175, 0.1], [0.94, 1175, 0.1], [1.08, 1175, 0.1]
   ] },
-  aviso: { onda: 'sine', volume: 0.3, notas: [[0, 880, 0.12], [0.13, 1320, 0.25]] }
+  aviso: { onda: 'sine', volume: 0.3, notas: [[0, 880, 0.12], [0.13, 1320, 0.25]] },
+  reuniao: { onda: 'sine', volume: 0.4, notas: [[0, 1046, 0.22], [0.45, 1046, 0.22], [0.9, 1046, 0.22]] }
 };
 
 export function tocarAlerta(tipo = 'urgente') {
@@ -225,7 +227,7 @@ export function seloStatus(status) {
     PENDENTE: 'selo-neutro',
     EM_ANDAMENTO: 'selo-hoje',
     CONCLUIDA: 'selo-concluida',
-    CANCELADA: 'selo-neutro',
+    CANCELADA: 'selo-cancelada',
     ENCAMINHADA: 'selo-neutro'
   }[status] ?? 'selo-neutro';
   return elemento('span', { classe: `selo ${classe}`, texto: rotuloStatus(status) });

@@ -1,0 +1,247 @@
+/* =========================================================================
+   Manutenção programada (js/manutencao.js e js/manutencoes.js)
+   ========================================================================= */
+
+/* ---------- Tela cheia com o robô ferreiro ---------- */
+html.em-manutencao, html.em-manutencao body { overflow: hidden; }
+
+.manutencao-tela {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  color: #f4f4f5;
+  background:
+    radial-gradient(60vw 50vh at 50% 40%, rgb(245 158 11 / .16), transparent 70%),
+    linear-gradient(180deg, #18181b, #0c0c0e);
+  animation: manutencao-entra .35s ease-out;
+}
+.manutencao-faixa {
+  height: 14px;
+  background: repeating-linear-gradient(-45deg, #f5c518 0 18px, #111 18px 36px);
+  opacity: .9;
+}
+.manutencao-cartao {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+.manutencao-desenho { width: min(560px, 92vw); }
+.ferreiro-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.manutencao-cartao h1 { margin: 8px 0 0; font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -.01em; }
+.manutencao-frase {
+  margin: 0;
+  color: #fbbf24;
+  font-size: clamp(1.05rem, 2vw, 1.35rem);
+  font-weight: 600;
+}
+.manutencao-motivo { margin: 4px 0 0; color: #d4d4d8; max-width: 640px; overflow-wrap: anywhere; }
+.manutencao-volta { margin: 0; color: #a1a1aa; }
+.manutencao-volta strong { color: #f4f4f5; }
+.manutencao-entrar {
+  margin-top: 14px;
+  padding: 8px 14px;
+  color: #e4e4e7;
+  background: rgb(255 255 255 / .06);
+  border: 1px solid rgb(255 255 255 / .18);
+  border-radius: 8px;
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+}
+.manutencao-entrar:hover { background: rgb(255 255 255 / .12); }
+
+/* Animação: o braço sobe, desce com o martelo, faíscas e o PC treme. */
+.fer-braco {
+  transform-origin: 214px 146px;
+  animation: fer-martelada 1.3s cubic-bezier(.5, 0, .3, 1) infinite;
+}
+.fer-faiscas {
+  opacity: 0;
+  transform-origin: 322px 84px;
+  animation: fer-faisca 1.3s linear infinite;
+}
+.fer-pc {
+  transform-origin: 400px 290px;
+  animation: fer-treme 1.3s linear infinite;
+}
+.fer-robo { animation: fer-respira 1.3s ease-in-out infinite; }
+.fer-olho { animation: fer-pisca 3.9s steps(1) infinite; transform-box: fill-box; transform-origin: center; }
+.fer-antena { animation: fer-luz 1.3s steps(1) infinite; }
+.fer-progresso { animation: fer-progresso 5.2s steps(8) infinite; }
+
+@keyframes fer-martelada {
+  0%   { transform: rotate(-58deg); }
+  50%  { transform: rotate(-66deg); }
+  64%  { transform: rotate(4deg); }
+  70%  { transform: rotate(0deg); }
+  100% { transform: rotate(-58deg); }
+}
+@keyframes fer-faisca {
+  0%, 62%  { opacity: 0; transform: scale(.4); }
+  65%      { opacity: 1; transform: scale(1); }
+  80%      { opacity: 0; transform: scale(1.25); }
+  100%     { opacity: 0; }
+}
+@keyframes fer-treme {
+  0%, 63%, 82%, 100% { transform: translate(0, 0) rotate(0); }
+  66% { transform: translate(3px, 1px) rotate(.8deg); }
+  71% { transform: translate(-2px, 0) rotate(-.5deg); }
+  76% { transform: translate(1px, 0) rotate(.2deg); }
+}
+@keyframes fer-respira {
+  0%, 100% { transform: translateY(0); }
+  64% { transform: translateY(2px); }
+}
+@keyframes fer-pisca {
+  0%, 94% { transform: scaleY(1); }
+  95%, 100% { transform: scaleY(.15); }
+}
+@keyframes fer-luz {
+  0%, 49% { fill: #e3101a; }
+  50%, 100% { fill: #7f1d1d; }
+}
+@keyframes fer-progresso {
+  0% { width: 4px; }
+  100% { width: 68px; }
+}
+@keyframes manutencao-entra { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fer-braco, .fer-faiscas, .fer-pc, .fer-robo, .fer-olho, .fer-antena, .fer-progresso, .manutencao-tela { animation: none; }
+  .fer-braco { transform: rotate(-20deg); }
+}
+
+/* ---------- Faixa no topo: manutenção marcada / em andamento ---------- */
+.aviso-manutencao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 24px 0;
+  padding: 9px 14px;
+  color: #fde68a;
+  font-size: .9rem;
+  background: rgb(245 158 11 / .12);
+  border: 1px solid rgb(245 158 11 / .35);
+  border-radius: 10px;
+}
+.aviso-manutencao .icone { width: 18px; height: 18px; color: #f59e0b; }
+.aviso-manutencao.em-andamento { color: #fecaca; background: rgb(220 38 38 / .14); border-color: rgb(248 113 113 / .4); }
+.aviso-manutencao.em-andamento .icone { color: #f87171; }
+.tema-claro .aviso-manutencao { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
+.tema-claro .aviso-manutencao.em-andamento { color: #991b1b; background: #fef2f2; border-color: #fca5a5; }
+
+.notif-icone.manutencao { --cor: #d97706; }
+
+/* ---------- Aba "Manutenções" (administradores) ---------- */
+.manut-grade { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .manut-grade { grid-template-columns: 1fr; } }
+.manut-form { display: grid; gap: 12px; padding: 18px; }
+.manut-form h2, .manut-lista h2 { margin: 0; font-size: 1rem; }
+.manut-form label { display: grid; gap: 5px; font-size: .85rem; font-weight: 600; }
+.manut-form :is(input, textarea) {
+  width: 100%;
+  min-height: 40px;
+  padding: var(--esp-2) 10px;
+  color: var(--texto-escuro);
+  background: var(--cartao);
+  border: 2px solid transparent;
+  border-radius: var(--raio-p);
+  font: inherit;
+  font-weight: 400;
+}
+.manut-form :is(input, textarea):focus { border-color: #60a5fa; outline: none; }
+.manut-form textarea { min-height: 96px; resize: vertical; }
+.manut-datas { display: grid; grid-template-columns: 1fr 128px; gap: 8px; }
+.manut-dica { margin: 0; font-size: .8rem; color: var(--texto-suave); }
+.manut-erro { margin: 0; color: #f87171; font-size: .85rem; }
+.manut-lista { display: grid; gap: 10px; }
+.manut-secao { margin: 8px 0 0; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-suave); }
+.manut-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 14px;
+  align-items: start;
+  padding: 14px 16px;
+  background: var(--painel);
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+}
+.manut-item .icone { width: 22px; height: 22px; margin-top: 2px; color: #f59e0b; grid-row: span 3; }
+.manut-item h3 { margin: 0; font-size: .98rem; overflow-wrap: anywhere; }
+.manut-quando { margin: 0; font-size: .85rem; color: var(--texto-suave); }
+.manut-descricao { margin: 4px 0 0; font-size: .88rem; white-space: pre-wrap; overflow-wrap: anywhere; grid-column: 2; }
+.manut-autor { margin: 2px 0 0; font-size: .78rem; color: var(--texto-suave); grid-column: 2; }
+.manut-lado { display: grid; justify-items: end; gap: 8px; grid-row: 1 / span 3; grid-column: 3; }
+.manut-situacao { padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 700; color: #fff; white-space: nowrap; }
+.manut-situacao.AGENDADA { background: #d97706; }
+.manut-situacao.EM_ANDAMENTO { background: #dc2626; }
+.manut-situacao.CONCLUIDA { background: #16a34a; }
+.manut-situacao.CANCELADA { background: #6b7280; }
+.manut-item.CANCELADA { opacity: .7; }
+
+/* Concluir manutenção (administrador) */
+.manutencao-botoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
+.manutencao-botoes .manutencao-entrar { margin-top: 0; }
+.manutencao-concluir {
+  padding: 10px 18px;
+  color: #fff;
+  background: #16a34a;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgb(22 163 74 / .35);
+}
+.manutencao-concluir:hover { background: #15803d; }
+.manutencao-concluir:disabled, .faixa-concluir:disabled { opacity: .6; cursor: progress; }
+.faixa-concluir {
+  margin-left: auto;
+  padding: 5px 12px;
+  color: #fff;
+  background: #16a34a;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.faixa-concluir:hover { background: #15803d; }
+.botao-acao.botao-concluir-manutencao { background: #16a34a; }
+.botao-acao.botao-concluir-manutencao:hover { background: #15803d; }
+.manut-form-acoes { display: flex; gap: 8px; }
+.manut-form-acoes .botao-acao { flex: 1; }
+.manut-form :is(input):disabled { opacity: .55; cursor: not-allowed; }
+.manut-lado .botao-secundario, .manut-lado .botao-acao { min-width: 160px; }
+
+/* Painel "Novidades" (uma vez por usuário depois de uma manutenção) */
+.novidades-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  padding: 28px 30px 22px;
+  border: 1px solid var(--linha);
+  border-radius: 16px;
+  background: var(--painel);
+  color: var(--texto);
+  box-shadow: 0 24px 60px rgb(0 0 0 / .35);
+}
+.novidades-dialog::backdrop { background: rgb(0 0 0 / .45); backdrop-filter: blur(3px); }
+.novidades-dialog form { display: grid; gap: 10px; }
+.novidades-selo {
+  justify-self: start; margin: 0; padding: 3px 10px; border-radius: 999px;
+  background: rgb(51 140 237 / .16); color: #7cb8f5; font-size: .78rem; font-weight: 600;
+}
+.novidades-dialog h2 { margin: 0; font-size: 1.35rem; }
+.novidades-data { margin: 0; color: var(--texto-suave); font-size: .82rem; }
+.novidades-corpo { overflow: auto; max-height: 50vh; line-height: 1.55; }
+.novidades-corpo p { margin: 6px 0; }
+.novidades-corpo ul { margin: 6px 0; padding-left: 20px; }
+.novidades-corpo li { margin: 4px 0; }
+.novidades-acoes { display: flex; justify-content: flex-end; margin-top: 8px; }

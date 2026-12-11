@@ -80,6 +80,12 @@ function ehGestor(usuario) {
   return usuario.perfil_id === PERFIL.GESTOR || usuario.ve_todos_setores === true;
 }
 
+// Gerenciar modelos (criar, editar, excluir tarefas modelo): administrador
+// ou perfil que enxerga todos os setores (ex.: GESTORES GERAL).
+function podeGerenciarModelos(usuario) {
+  return usuario?.perfil_id === PERFIL.ADMINISTRADOR || usuario?.ve_todos_setores === true;
+}
+
 // Pode abrir a Consulta e acompanhar setores: administrador, gestor ou
 // perfil que enxerga todos os setores.
 function exigirGestao(req, res, next) {
@@ -104,4 +110,4 @@ function exigirPerfil(...perfisPermitidos) {
   };
 }
 
-module.exports = { PERFIL, exigirLogin, carregarUsuario, exigirPerfil, exigirGestao, ehGestor, CAMPOS_ACESSO, aplicarAcesso };
+module.exports = { PERFIL, exigirLogin, carregarUsuario, exigirPerfil, exigirGestao, ehGestor, podeGerenciarModelos, CAMPOS_ACESSO, aplicarAcesso };

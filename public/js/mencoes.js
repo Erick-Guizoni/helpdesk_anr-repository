@@ -4,6 +4,8 @@
 // responsáveis e gestores dos setores). Setas escolhem, Enter ou Tab inserem
 // "@Nome Completo", Esc fecha. Ao enviar, vão junto os ids de quem continua
 // mencionado no texto; o servidor confere e avisa essas pessoas.
+// "@TODOS" (primeira opção da lista) avisa todos os vinculados à tarefa:
+// quem criou e os responsáveis. O servidor reconhece no texto.
 
 import { elemento } from '/js/ui.js';
 
@@ -12,8 +14,13 @@ function semAcento(texto) {
 }
 
 // Liga o autocompletar a um <textarea>.
-// pessoas: [{ id, nome, setor }]. Devolve { mencionados() } com os ids citados no texto.
-export function ativarMencoes(campo, pessoas) {
+// pessoas: [{ id, nome, setor }]. todos: quantos o @TODOS avisa (0 = sem a opção).
+// Devolve { mencionados() } com os ids citados no texto.
+export function ativarMencoes(campo, pessoas, { todos = 0 } = {}) {
+  const opcaoTodos = {
+    id: 'todos', nome: 'TODOS', especial: true,
+    setor: `Avisa todos os vinculados à tarefa (${todos} ${todos === 1 ? 'pessoa' : 'pessoas'})`
+  };
   const lista = elemento('ul', {
     classe: 'mencoes-lista',
     attrs: { role: 'listbox', 'aria-label': 'Pessoas para mencionar' }
@@ -47,7 +54,7 @@ export function ativarMencoes(campo, pessoas) {
   function desenhar() {
     lista.replaceChildren(...opcoes.map((pessoa, i) => {
       const item = elemento('li', {
-        classe: i === ativa ? 'ativa' : '',
+        classe: `${i === ativa ? 'ativa' : ''}${pessoa.especial ? ' mencao-opcao-todos' : ''}`,
         attrs: { role: 'option', id: `mencao-opcao-${pessoa.id}`, 'aria-selected': String(i === ativa) }
       },
       elemento('strong', { texto: pessoa.nome }),
@@ -70,6 +77,7 @@ export function ativarMencoes(campo, pessoas) {
       .filter((p) => semAcento(p.nome).split(/\s+/).some((parte) => parte.startsWith(termo)) ||
         semAcento(p.nome).startsWith(termo))
       .slice(0, 8);
+    if (todos > 0 && 'todos'.startsWith(termo)) opcoes.unshift(opcaoTodos);
     if (!opcoes.length) return fechar();
     inicioArroba = atual.posicao;
     ativa = Math.min(ativa, opcoes.length - 1);
@@ -129,7 +137,7 @@ export function ativarMencoes(campo, pessoas) {
 // Monta o texto de uma resposta com as menções destacadas.
 // nomes: todos os nomes mencionáveis; meuNome: destaca mais forte quando sou eu.
 export function textoComMencoes(texto, nomes, meuNome) {
-  const conhecidos = [...new Set(nomes.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const conhecidos = [...new Set([...nomes.filter(Boolean), 'TODOS'])].sort((a, b) => b.length - a.length);
   if (!conhecidos.length || !texto.includes('@')) return [texto];
 
   const escapar = (valor) => valor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -140,8 +148,9 @@ export function textoComMencoes(texto, nomes, meuNome) {
   for (const achado of texto.matchAll(padrao)) {
     if (achado.index > ultimo) partes.push(texto.slice(ultimo, achado.index));
     const ehEu = meuNome && semAcento(achado[1]) === semAcento(meuNome);
+    const ehTodos = semAcento(achado[1]) === 'todos';
     partes.push(elemento('span', {
-      classe: ehEu ? 'mencao mencao-eu' : 'mencao',
+      classe: ehTodos ? 'mencao mencao-todos' : ehEu ? 'mencao mencao-eu' : 'mencao',
       texto: achado[0]
     }));
     ultimo = achado.index + achado[0].length;

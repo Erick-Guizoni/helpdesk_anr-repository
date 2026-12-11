@@ -169,7 +169,12 @@ function desenharUsuarios() {
     resetar.type = 'button';
     resetar.addEventListener('click', () => resetarSenha(usuario));
 
-    acoes.append(editar, ativar, resetar);
+    const desconectar = elemento('button', 'Desconectar');
+    desconectar.type = 'button';
+    desconectar.title = 'Desconectar de todos os aparelhos (ele precisa entrar de novo)';
+    desconectar.addEventListener('click', () => desconectarAparelhos(usuario));
+
+    acoes.append(editar, ativar, resetar, desconectar);
     linha.append(acoes);
     corpo.append(linha);
   }
@@ -242,6 +247,17 @@ async function resetarSenha(usuario) {
       { method: 'POST' }
     );
     mostrarMensagem(textoComSenha(dados));
+  } catch (erro) {
+    mostrarMensagem(erro.message, true);
+  }
+}
+
+async function desconectarAparelhos(usuario) {
+  if (!confirm(`Desconectar ${usuario.nome} de todos os aparelhos?\n\nA pessoa vai precisar entrar de novo com usuário e senha em todo computador e celular.`)) return;
+
+  try {
+    const dados = await apiAdmin(`/api/usuarios/${usuario.id}/desconectar`, { method: 'POST' });
+    mostrarMensagem(`${usuario.nome}: ${dados.mensagem}`);
   } catch (erro) {
     mostrarMensagem(erro.message, true);
   }

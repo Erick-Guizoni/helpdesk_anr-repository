@@ -41,6 +41,11 @@ function nomeSeguro(valor) {
   return nome.slice(0, 255) || 'arquivo';
 }
 
+// Código aleatório do anexo (24 caracteres: letras, números, "-" e "_").
+function codigoAleatorio() {
+  return crypto.randomBytes(18).toString('base64url');
+}
+
 function tipoSeguro(valor) {
   const tipo = String(valor || '').toLowerCase().trim();
   return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(tipo) && tipo.length <= 100
@@ -69,6 +74,8 @@ router.post('/tarefas/:id/anexos', carregarUsuario, async (req, res, next) => {
 
     const nome = nomeSeguro(req.get('x-nome-arquivo'));
     const tipo = tipoSeguro(req.get('x-tipo-arquivo'));
+    // Print colado na resposta: fica só na conversa, fora da lista de anexos.
+    const naConversa = req.get('x-imagem-inline') === '1' && tipo.startsWith('image/');
 
     // Nome aleatório em subpasta por ano/mês; o nome original fica só no banco.
     const agora = new Date();
@@ -109,13 +116,15 @@ router.post('/tarefas/:id/anexos', carregarUsuario, async (req, res, next) => {
 
       const { rows } = await client.query(
         `INSERT INTO help001.tarefa_arquivos
-           (tarefa_id, enviado_por, nome_original, caminho_privado, mime, tamanho_bytes)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, nome_original, mime, tamanho_bytes, criado_em`,
-        [tarefaId, usuario.id, nome, relativo.split(path.sep).join('/'), tipo, tamanho]
+           (tarefa_id, enviado_por, nome_original, caminho_privado, mime, tamanho_bytes, imagem_inline, codigo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, codigo, nome_original, mime, tamanho_bytes, criado_em, imagem_inline`,
+        [tarefaId, usuario.id, nome, relativo.split(path.sep).join('/'), tipo, tamanho, naConversa,
+          codigoAleatorio()]
       );
 
-      const evento = await client.query(
+      // O print da conversa aparece na própria resposta; não vira evento.
+      const evento = naConversa ? { rows: [null] } : await client.query(
         `INSERT INTO help001.tarefa_historico (tarefa_id, autor_id, acao, detalhes)
          VALUES ($1, $2, 'ANEXO_ADICIONADO', $3)
          RETURNING id, acao, detalhes, criado_em`,
@@ -148,15 +157,20 @@ router.post('/tarefas/:id/anexos', carregarUsuario, async (req, res, next) => {
 });
 
 // GET /api/anexos/:id
-router.get('/anexos/:id', carregarUsuario, async (req, res, next) => {
-  const arquivoId = idValido(req.params.id);
-  if (!arquivoId) return res.status(400).json({ erro: 'ID inválido.' });
+// GET /api/anexos/:codigo — o código é aleatório (24 letras e números), para
+// o endereço não poder ser "adivinhado" trocando um número. Além disso, só
+// abre para quem pode ver a tarefa.
+router.get('/anexos/:codigo', carregarUsuario, async (req, res, next) => {
+  const codigo = String(req.params.codigo || '');
+  if (!/^[A-Za-z0-9_-]{20,40}$/.test(codigo)) {
+    return res.status(404).json({ erro: 'Arquivo não encontrado.' });
+  }
 
   try {
     const { rows } = await pool.query(
       `SELECT id, tarefa_id, nome_original, caminho_privado, mime, tamanho_bytes
-         FROM help001.tarefa_arquivos WHERE id = $1`,
-      [arquivoId]
+         FROM help001.tarefa_arquivos WHERE codigo = $1`,
+      [codigo]
     );
     const arquivo = rows[0];
 
@@ -177,7 +191,7 @@ router.get('/anexos/:id', carregarUsuario, async (req, res, next) => {
     }
 
     const inline = ABRE_NO_NAVEGADOR.has(arquivo.mime) && req.query.baixar !== '1';
-    const nomeAscii = arquivo.nome_original.replace(/[^\x20-\x7e]/g, '_');
+    const nomeAscii = arquivo.nome_original.replace(/[^\x20-\x7e]|["\\]/g, '_');
 
     res.set({
       'Content-Type': arquivo.mime,

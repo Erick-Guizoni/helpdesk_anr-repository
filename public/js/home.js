@@ -32,6 +32,14 @@ function seloPrazo(tarefa) {
   }
 
   const situacao = situacaoPrazo(tarefa.vencimento);
+  // Vencida, mas o responsável replanejou para hoje ou depois: não é atrasada.
+  const plano = tarefa.planejado_para;
+  if (situacao === 'atrasada' && plano && situacaoPrazo(plano) !== 'atrasada') {
+    return elemento('span', {
+      classe: 'selo selo-hoje',
+      texto: `Venceu em ${formatarDia(tarefa.vencimento).slice(0, 5)} · plano ${formatarDia(plano).slice(0, 5)}`
+    });
+  }
   if (situacao === 'atrasada') {
     return elemento('span', {
       classe: 'selo selo-atrasada',
@@ -55,7 +63,7 @@ function linhaTarefa(tarefa) {
   elemento('span', {},
     elemento('strong', { texto: `#${tarefa.tarefa_id} — ${tarefa.titulo}` }),
     elemento('small', {
-      texto: [tarefa.assunto, `Autor: ${tarefa.autor}`].filter(Boolean).join(' · ')
+      texto: [tarefa.setor, `Autor: ${tarefa.autor}`].filter(Boolean).join(' · ')
     })
   ),
   seloPrazo(tarefa));

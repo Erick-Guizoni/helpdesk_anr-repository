@@ -15,6 +15,8 @@ async function podeVerTarefa(db, tarefaId, usuario) {
         WHERE t.id = $1
           AND (
             t.criador_id = $2
+            -- Tarefa modelo (processo salvo) fica disponível para todos.
+            OR t.eh_modelo
             OR $3::int = ${PERFIL.ADMINISTRADOR}
             OR $5::boolean
             OR EXISTS (
@@ -22,6 +24,9 @@ async function podeVerTarefa(db, tarefaId, usuario) {
                 FROM help001.tarefa_destinos td
                 JOIN help001.tarefa_atribuicoes ta ON ta.destino_id = td.id
                WHERE td.tarefa_id = t.id AND ta.usuario_id = $2
+                 -- Removido da tarefa (atribuição cancelada numa tarefa que
+                 -- segue) deixa de ver. Quem encaminhou continua vendo.
+                 AND (ta.status <> 'CANCELADA' OR t.status = 'CANCELADA')
             )
             OR ($3::int = ${PERFIL.GESTOR} AND EXISTS (
               SELECT 1

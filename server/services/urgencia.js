@@ -24,6 +24,7 @@ const INTERVALO_MS = Number(process.env.URGENCIA_INTERVALO_MS || 10_000);
 // Atribuição urgente "em aberto": a pessoa ainda não concluiu nem repassou.
 const ATRIBUICAO_URGENTE_ABERTA = `
       t.prioridade = 'URGENTE'
+  AND NOT t.eh_modelo
   AND t.status NOT IN ('CONCLUIDA', 'CANCELADA')
   AND ta.status IN ('PENDENTE', 'EM_ANDAMENTO')`;
 
@@ -69,7 +70,8 @@ async function listarUrgentes(usuario) {
        -- Segundos desde a abertura, calculados no banco: o timer da tela
        -- parte daqui e não depende do relógio do computador de ninguém.
        floor(EXTRACT(EPOCH FROM now() - ta.aberta_em))::int AS segundos_abertos,
-       floor(EXTRACT(EPOCH FROM now() - ta.atribuida_em))::int AS segundos_atribuidos
+       -- Tarefa que virou urgente depois de criada: conta de quando virou.
+       floor(EXTRACT(EPOCH FROM now() - GREATEST(ta.atribuida_em, t.urgente_desde)))::int AS segundos_atribuidos
      FROM help001.tarefa_atribuicoes ta
      JOIN help001.tarefa_destinos td ON td.id = ta.destino_id
      JOIN help001.tarefas t ON t.id = td.tarefa_id
@@ -123,7 +125,9 @@ async function marcarVencidas(client, coluna, desde, minutos) {
         AND responsavel.id = ta.usuario_id
         AND ${ATRIBUICAO_URGENTE_ABERTA}
         AND ta.${desde} IS NOT NULL
-        AND ta.${desde} <= now() - make_interval(mins => $1)
+        -- Se a tarefa virou urgente depois de criada (Tornar urgente), o
+        -- tempo conta de quando virou (GREATEST ignora urgente_desde nulo).
+        AND GREATEST(ta.${desde}, t.urgente_desde) <= now() - make_interval(mins => $1)
         AND ta.${coluna} IS NULL
       RETURNING ta.id AS atribuicao_id, t.id AS tarefa_id, t.titulo,
                 (ta.aberta_em IS NOT NULL) AS foi_aberta,
@@ -181,9 +185,12 @@ async function verificar() {
   verificando = true;
 
   const avisos = [];
-  const client = await pool.connect();
+  let client;
 
   try {
+    // Dentro do try: se o banco cair, a trava "verificando" é liberada no
+    // finally e a próxima rodada tenta de novo (antes ficava travada para sempre).
+    client = await pool.connect();
     await client.query('BEGIN');
 
     // 2 minutos desde que chegou: avisa os gestores do setor do responsável.
@@ -217,11 +224,11 @@ async function verificar() {
 
     await client.query('COMMIT');
   } catch (erro) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client?.query('ROLLBACK').catch(() => {});
     console.error('Erro ao verificar urgências:', erro.message);
     return;
   } finally {
-    client.release();
+    client?.release();
     verificando = false;
   }
 

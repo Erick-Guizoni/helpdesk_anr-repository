@@ -1,7 +1,6 @@
 // Tela 12 — Cadastro de setores (administrador).
-// O código é gerado sozinho. Todo setor novo já vem com o assunto
-// "Outros Assuntos", então pode receber tarefas na hora; assuntos próprios e
-// responsáveis se configuram em "Responsáveis por assunto".
+// O código é gerado sozinho. Todo setor novo já pode receber tarefas na hora:
+// basta ter colaboradores ativos nele.
 
 import { requisitar } from '/js/api.js';
 import { elemento, toast } from '/js/ui.js';
@@ -16,7 +15,6 @@ const COLUNAS = [
   { chave: 'nome', rotulo: 'Nome' },
   { chave: 'usuarios_ativos', rotulo: 'Usuários ativos', valor: (s) => Number(s.usuarios_ativos) },
   { chave: 'gestores', rotulo: 'Gestores', valor: (s) => Number(s.gestores) },
-  { chave: 'assuntos', rotulo: 'Assuntos', valor: (s) => Number(s.assuntos) },
   { chave: 'ativo', rotulo: 'Situação', valor: (s) => (s.ativo ? 'Ativo' : 'Inativo') },
   { chave: 'acoes', rotulo: 'Ações', ordenavel: false }
 ];
@@ -37,7 +35,7 @@ function abrirFormulario(setor = null) {
         classe: 'dica-campo',
         texto: setor
           ? 'O nome é gravado em maiúsculas, como os demais setores.'
-          : 'O código é gerado sozinho. O setor já nasce com o assunto "Outros Assuntos" para poder receber tarefas.'
+          : 'O código é gerado sozinho. O setor já pode receber tarefas assim que tiver colaboradores ativos.'
       })),
     erro,
     elemento('div', { classe: 'admin-form-acoes' }, cancelar, salvar));
@@ -123,7 +121,6 @@ export async function carregarSetores(conteudo) {
                 attrs: { title: 'Sem gestor, ninguém é avisado das urgentes paradas deste setor.' }
               })
             : String(setor.gestores)),
-        elemento('td', { texto: String(setor.assuntos) }),
         elemento('td', {}, elemento('span', {
           classe: `selo ${setor.ativo ? 'selo-concluida' : 'selo-neutro'}`,
           texto: setor.ativo ? 'Ativo' : 'Inativo'
@@ -139,7 +136,7 @@ export async function carregarSetores(conteudo) {
           elemento('h1', { texto: 'Setores' }),
           elemento('p', {
             classe: 'admin-dica',
-            texto: 'Setores que recebem tarefas. Só dá para desativar um setor sem usuários ativos. Assuntos e responsáveis ficam em "Responsáveis por assunto".'
+            texto: 'Setores que recebem tarefas. Só dá para desativar um setor sem usuários ativos.'
           })),
         novo),
       barraBusca(estado, 'Nome ou código', [['', 'Todos'], ['ativos', 'Ativos'], ['inativos', 'Inativos']], resultado, desenhar),

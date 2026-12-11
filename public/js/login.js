@@ -62,6 +62,14 @@ formLogin.addEventListener('submit', async (evento) => {
 
     document.querySelector('#senha').value = '';
 
+    // Avisa as outras abas deste navegador: se estiverem com outra conta,
+    // elas recarregam (o cookie agora é desta conta).
+    if ('BroadcastChannel' in window) {
+      const canal = new BroadcastChannel('helpdesk-sessao');
+      canal.postMessage({ tipo: 'login', usuarioId: dados.usuario.id });
+      canal.close();
+    }
+
     if (dados.usuario.deve_trocar_senha) {
       mostrarTroca();
     } else {

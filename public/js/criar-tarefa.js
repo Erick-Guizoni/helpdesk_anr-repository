@@ -1,13 +1,19 @@
 // Tela 3 — Criar tarefa (modal aberto pelo botão fixo "Criar tarefa").
 //
-// Coluna da esquerda: nome, destinos (setor → assunto → responsáveis em chips),
-//                     prioridade, datas e recorrência.
+// Coluna da esquerda: nome, responsáveis (busca e lista de colaboradores,
+//                     igual ao Agendar reunião), prioridade, datas e recorrência.
+//                     O servidor agrupa os responsáveis pelo setor de cada um.
 // Coluna da direita:  descrição, checklists (várias, com nome) e anexos.
 // "Copiar de outra tarefa" preenche tudo a partir de uma tarefa existente.
 // O servidor valida tudo de novo; aqui as regras só ajudam a preencher.
 
 import { requisitar } from '/js/api.js';
+import { botaoEmojis } from '/js/emojis.js';
+import { camposRecorrencia } from '/js/recorrencia-campos.js';
+import { barraFormatacao } from '/js/formatacao.js';
 import { elemento, toast, hojeLocal, formatarTamanho, somarDias } from '/js/ui.js';
+import { normalizar } from '/js/tabela-ordenavel.js';
+import { criarSeletorPessoas } from '/js/seletor-pessoas.js';
 
 const LIMITE_ANEXO = 25 * 1024 * 1024;
 
@@ -21,148 +27,6 @@ export async function catalogo() {
 function campo(rotulo, controle, classe = '') {
   return elemento('label', { classe: `campo ${classe}`.trim() },
     elemento('span', { texto: rotulo }), controle);
-}
-
-function opcoes(select, itens, vazio) {
-  select.replaceChildren(
-    elemento('option', { texto: vazio, attrs: { value: '' } }),
-    ...itens.map((item) => elemento('option', { texto: item.nome, attrs: { value: item.id } })));
-}
-
-// Quem pode receber: mesmo setor; se o assunto é só de gestores, só gestores;
-// se o assunto exige vínculo, só quem está vinculado a ele.
-// Perfil coringa (ex.: GESTORES GERAL) aparece em qualquer setor e assunto.
-function elegiveis({ usuarios }, setorId, assunto) {
-  const mapa = new Map();
-  for (const u of usuarios) {
-    if (!u.coringa) {
-      if (u.setor_id !== setorId) continue;
-      if (assunto?.somente_gestor && !u.gestor) continue;
-      if (assunto && !assunto.permite_responsavel_livre && u.assunto_id !== assunto.id) continue;
-    }
-    mapa.set(u.id, u.nome);
-  }
-  return [...mapa].map(([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome));
-}
-
-export function criarDestino(dados, numero, aoRemover, ignorar = new Set()) {
-  const setor = elemento('select', { attrs: { required: true, 'aria-label': 'Setor' } });
-  const assunto = elemento('select', { attrs: { required: true, disabled: true, 'aria-label': 'Assunto' } });
-  const assuntoLivre = elemento('input', {
-    attrs: { maxlength: '150', placeholder: 'Descreva o assunto', 'aria-label': 'Assunto livre' }
-  });
-  const campoLivre = campo('Qual assunto? *', assuntoLivre);
-  campoLivre.hidden = true;
-
-  const chips = elemento('div', { classe: 'chips-responsaveis', attrs: { role: 'group', 'aria-label': 'Responsáveis' } },
-    elemento('p', { classe: 'dica-chips', texto: 'Escolha o setor e o assunto para ver quem pode receber.' }));
-
-  const remover = elemento('button', {
-    classe: 'link-acao', texto: 'Remover', attrs: { type: 'button', 'aria-label': `Remover destino ${numero}` }
-  });
-  remover.addEventListener('click', aoRemover);
-
-  opcoes(setor, dados.setores, 'Selecione o setor…');
-
-  const bloco = elemento('fieldset', { classe: 'destino' },
-    elemento('legend', {}, elemento('span', { texto: `Destino ${numero}` }), numero > 1 ? remover : null),
-    elemento('div', { classe: 'destino-linha' },
-      campo('Setor *', setor),
-      campo('Assunto *', assunto)),
-    campoLivre,
-    elemento('div', { classe: 'campo' }, elemento('span', { texto: 'Responsáveis *' }), chips));
-
-  const escolhidos = new Set();
-
-  function assuntoAtual() {
-    return dados.assuntos.find((a) => String(a.id) === assunto.value) ?? null;
-  }
-
-  function desenharChips() {
-    const setorId = Number(setor.value);
-    const atual = assuntoAtual();
-    if (!setorId || !atual) {
-      chips.replaceChildren(elemento('p', {
-        classe: 'dica-chips', texto: 'Escolha o setor e o assunto para ver quem pode receber.'
-      }));
-      return;
-    }
-
-    const pessoas = elegiveis(dados, setorId, atual).filter((p) => !ignorar.has(p.id));
-    for (const id of [...escolhidos]) {
-      if (!pessoas.some((p) => p.id === id)) escolhidos.delete(id);
-    }
-
-    if (!pessoas.length) {
-      chips.replaceChildren(elemento('p', {
-        classe: 'dica-chips aviso-chips',
-        texto: 'Ninguém habilitado para este assunto. Peça ao administrador para vincular responsáveis.'
-      }));
-      return;
-    }
-
-    chips.replaceChildren(...pessoas.map((pessoa) => {
-      const chip = elemento('button', {
-        classe: `chip-escolha${escolhidos.has(pessoa.id) ? ' escolhido' : ''}`,
-        texto: pessoa.nome,
-        attrs: { type: 'button', 'aria-pressed': String(escolhidos.has(pessoa.id)) }
-      });
-      chip.addEventListener('click', () => {
-        if (escolhidos.has(pessoa.id)) escolhidos.delete(pessoa.id); else escolhidos.add(pessoa.id);
-        chip.classList.toggle('escolhido', escolhidos.has(pessoa.id));
-        chip.setAttribute('aria-pressed', String(escolhidos.has(pessoa.id)));
-      });
-      return chip;
-    }));
-  }
-
-  setor.addEventListener('change', () => {
-    const doSetor = dados.assuntos.filter((a) => String(a.setor_id) === setor.value);
-    opcoes(assunto, doSetor, setor.value ? 'Selecione o assunto…' : 'Escolha o setor primeiro');
-    assunto.disabled = !setor.value;
-    campoLivre.hidden = true;
-    escolhidos.clear();
-    desenharChips();
-  });
-
-  assunto.addEventListener('change', () => {
-    const atual = assuntoAtual();
-    campoLivre.hidden = !atual?.permite_responsavel_livre;
-    assuntoLivre.required = !campoLivre.hidden;
-    if (campoLivre.hidden) assuntoLivre.value = '';
-    desenharChips();
-  });
-
-  opcoes(assunto, [], 'Escolha o setor primeiro');
-
-  // Usado ao copiar outra tarefa. Quem não pode mais receber fica de fora.
-  bloco.preencher = ({ setor_id, assunto_id, assunto_livre, usuario_ids }) => {
-    setor.value = String(setor_id ?? '');
-    setor.dispatchEvent(new Event('change'));
-    assunto.value = String(assunto_id ?? '');
-    assunto.dispatchEvent(new Event('change'));
-    if (!campoLivre.hidden) assuntoLivre.value = assunto_livre ?? '';
-    for (const id of usuario_ids ?? []) escolhidos.add(Number(id));
-    desenharChips();
-    return [...escolhidos].length;
-  };
-
-  bloco.lerDestino = () => {
-    const atual = assuntoAtual();
-    if (!setor.value || !atual) throw new Error(`Destino ${numero}: escolha setor e assunto.`);
-    if (atual.permite_responsavel_livre && !assuntoLivre.value.trim()) {
-      throw new Error(`Destino ${numero}: descreva o assunto.`);
-    }
-    if (!escolhidos.size) throw new Error(`Destino ${numero}: escolha pelo menos um responsável.`);
-    return {
-      setor_id: Number(setor.value),
-      assunto_id: atual.id,
-      assunto_livre: atual.permite_responsavel_livre ? assuntoLivre.value.trim() : '',
-      usuario_ids: [...escolhidos]
-    };
-  };
-
-  return bloco;
 }
 
 function grupoOpcoes(nome, itens, marcado) {
@@ -182,9 +46,11 @@ function textoDescricao(html) {
 }
 
 // copiarDe: dados de GET /api/tarefas/:id para já abrir preenchido.
-export async function abrirCriarTarefa({ copiarDe = null } = {}) {
+// modelo: abre já marcado "Salvar como tarefa modelo" (aba Gerenciar modelos).
+// aoCriar(id): chamado depois de criar.
+export async function abrirCriarTarefa({ copiarDe = null, modelo = false, aoCriar = null } = {}) {
   if (document.querySelector('#modal-criar-tarefa')) return;
-  const dados = await catalogo();
+  const { pessoas } = await requisitar('/api/tarefas/pessoas');
 
   const dialog = elemento('dialog', { classe: 'modal-criar', attrs: { id: 'modal-criar-tarefa' } });
 
@@ -193,27 +59,12 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
     attrs: { maxlength: '180', required: true, placeholder: 'Ex.: Solicitar assinatura de contrato' }
   });
 
-  const listaDestinos = elemento('div', { classe: 'lista-destinos' });
-  const maisDestino = elemento('button', {
-    classe: 'link-acao', texto: '+ Enviar também para outro setor', attrs: { type: 'button' }
+  // Responsáveis: mesmo seletor do Agendar reunião.
+  const responsaveis = criarSeletorPessoas(pessoas, {
+    rotulo: 'Colaboradores responsáveis *',
+    // Escolheu alguém: some o aviso "escolha pelo menos um".
+    aoMudar: (ids) => { if (ids.length && mensagem.textContent.startsWith('Escolha pelo menos')) mensagem.textContent = ''; }
   });
-
-  function renumerar() {
-    [...listaDestinos.children].forEach((bloco, i) => {
-      bloco.querySelector('legend span').textContent = `Destino ${i + 1}`;
-    });
-  }
-
-  function adicionarDestino() {
-    if (listaDestinos.children.length >= 20) return;
-    const bloco = criarDestino(dados, listaDestinos.children.length + 1, () => {
-      bloco.remove();
-      renumerar();
-    });
-    listaDestinos.append(bloco);
-  }
-  maisDestino.addEventListener('click', adicionarDestino);
-  adicionarDestino();
 
   const prioridade = grupoOpcoes('prioridade', [['NORMAL', 'Normal'], ['URGENTE', 'Urgente']], 'NORMAL');
   prioridade.classList.add('prioridade');
@@ -230,46 +81,35 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
   const vencimento = elemento('input', { attrs: { type: 'date', min: hojeLocal() } });
   dataInicio.addEventListener('change', () => { vencimento.min = dataInicio.value || hojeLocal(); });
 
+  // Urgente não tem vencimento: com data de vencimento, a tarefa é Normal
+  // (Urgente fica bloqueado); sem data, Urgente volta a ficar disponível.
+  const dicaSemUrgente = elemento('p', {
+    classe: 'dica-sem-urgente',
+    texto: 'Com data de vencimento a tarefa é Normal. Para marcar Urgente, apague o vencimento.'
+  });
+  dicaSemUrgente.hidden = true;
+  function sincronizarUrgente() {
+    const temVencimento = Boolean(vencimento.value);
+    const urgente = prioridade.querySelector('input[value="URGENTE"]');
+    if (temVencimento && urgente.checked) {
+      prioridade.querySelector('input[value="NORMAL"]').checked = true;
+      prioridade.dispatchEvent(new Event('change'));
+    }
+    urgente.disabled = temVencimento;
+    urgente.closest('label').classList.toggle('desabilitada', temVencimento);
+    urgente.closest('label').title = temVencimento ? 'Tarefa com vencimento não pode ser urgente' : '';
+    dicaSemUrgente.hidden = !temVencimento;
+  }
+  vencimento.addEventListener('input', sincronizarUrgente);
+  vencimento.addEventListener('change', sincronizarUrgente);
+
   // ---------- Recorrência ----------
-  const frequencia = elemento('select', { attrs: { 'aria-label': 'Repetir' } },
-    ...[['', 'Não repetir'], ['DIARIA', 'Todo dia'], ['SEMANAL', 'Toda semana'],
-      ['MENSAL', 'Todo mês'], ['ANUAL', 'Todo ano']]
-      .map(([valor, texto]) => elemento('option', { texto, attrs: { value: valor } })));
-  const intervalo = elemento('input', { attrs: { type: 'number', min: '1', max: '365', value: '1', 'aria-label': 'A cada' } });
-  const unidade = elemento('span', { classe: 'unidade' });
-  const modo = grupoOpcoes('modo', [
-    ['POR_DATA', 'Na data, mesmo que a anterior esteja aberta'],
-    ['AO_CONCLUIR', 'Só depois que a anterior for concluída']
-  ], 'POR_DATA');
-  const termino = grupoOpcoes('termino', [['nunca', 'Nunca'], ['data', 'Em'], ['vezes', 'Depois de']], 'nunca');
-  const terminaEm = elemento('input', { attrs: { type: 'date', disabled: true, 'aria-label': 'Termina em' } });
-  const vezes = elemento('input', { attrs: { type: 'number', min: '2', max: '1000', value: '12', disabled: true, 'aria-label': 'Número de vezes' } });
-  termino.querySelector('[value=data]').closest('label').append(terminaEm);
-  termino.querySelector('[value=vezes]').closest('label').append(vezes, elemento('span', { texto: 'vezes' }));
-  termino.addEventListener('change', () => {
-    const escolha = termino.querySelector('input:checked').value;
-    terminaEm.disabled = escolha !== 'data';
-    vezes.disabled = escolha !== 'vezes';
-  });
-
-  const detalhesRecorrencia = elemento('div', { classe: 'recorrencia-detalhes' },
-    elemento('div', { classe: 'recorrencia-linha' },
-      elemento('span', { texto: 'A cada' }), intervalo, unidade),
-    elemento('div', { classe: 'campo' }, elemento('span', { texto: 'Criar a próxima' }), modo),
-    elemento('div', { classe: 'campo' }, elemento('span', { texto: 'Termina' }), termino));
-  detalhesRecorrencia.hidden = true;
-
-  frequencia.addEventListener('change', () => {
-    detalhesRecorrencia.hidden = !frequencia.value;
-    unidade.textContent = { DIARIA: 'dia(s)', SEMANAL: 'semana(s)', MENSAL: 'mês(es)', ANUAL: 'ano(s)' }[frequencia.value] ?? '';
-  });
-
-  const blocoRecorrencia = elemento('section', { classe: 'bloco-recorrencia' },
-    campo('Repetir', frequencia), detalhesRecorrencia);
+  const recorrenciaCampos = camposRecorrencia();
+  const blocoRecorrencia = recorrenciaCampos.elemento;
 
   // ---------- Coluna direita ----------
   const descricao = elemento('textarea', {
-    attrs: { rows: '7', maxlength: '20000', placeholder: 'Descreva o que precisa ser feito. Prints podem ser colados aqui (Ctrl+V).' }
+    attrs: { rows: '7', maxlength: '20000', 'aria-label': 'Descrição', placeholder: 'Descreva o que precisa ser feito. Prints podem ser colados aqui (Ctrl+V).' }
   });
 
   // ---------- Checklists ----------
@@ -433,34 +273,133 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
     desenharArquivos();
   });
 
-  // ---------- Copiar de outra tarefa ----------
-  const sugestoes = elemento('datalist', { attrs: { id: 'tarefas-para-copiar' } });
+  // ---------- Barra do topo: Usar modelo + Copiar tarefa ----------
+  // Fica numa linha só. "Usar modelo" abre uma janelinha com a lista de
+  // modelos (busca, 6 linhas e rolagem); "Copiar" pega uma tarefa pelo nº.
   const campoCopiar = elemento('input', {
     attrs: {
-      list: 'tarefas-para-copiar', autocomplete: 'off',
-      placeholder: 'Nº da tarefa (ex.: 152) ou escolha da lista',
-      'aria-label': 'Tarefa para copiar'
+      autocomplete: 'off', inputmode: 'numeric', maxlength: '9',
+      placeholder: 'Nº da tarefa',
+      'aria-label': 'Número da tarefa para copiar'
     }
   });
-  const botaoCopiar = elemento('button', { classe: 'botao-secundario', texto: 'Copiar', attrs: { type: 'button' } });
-  const barraCopiar = elemento('div', { classe: 'copiar-de' },
-    elemento('span', { classe: 'copiar-rotulo', texto: 'Copiar de outra tarefa' }),
-    campoCopiar, botaoCopiar, sugestoes);
+  const botaoCopiar = elemento('button', { classe: 'copiar-botao', texto: 'Copiar', attrs: { type: 'button' } });
+  const contadorModelos = elemento('span', { classe: 'botao-modelo-contador', attrs: { hidden: true } });
+  const botaoModelo = elemento('button', {
+    classe: 'botao-modelo',
+    attrs: { type: 'button', title: 'Escolher um modelo para preencher o formulário' }
+  }, iconeModelo(), elemento('span', { texto: 'Usar modelo' }), contadorModelos);
+  const modeloAplicado = elemento('span', { classe: 'modelo-aplicado', attrs: { hidden: true } });
+  const barraAtalhos = elemento('div', { classe: 'criar-atalhos' },
+    botaoModelo,
+    modeloAplicado,
+    elemento('div', { classe: 'copiar-de' },
+      elemento('span', { classe: 'copiar-rotulo', texto: 'Copiar tarefa' }),
+      elemento('span', { classe: 'copiar-campo' }, elemento('span', { texto: '#', attrs: { 'aria-hidden': 'true' } }), campoCopiar),
+      botaoCopiar));
 
-  // Sugestões: as últimas que criei e as últimas que recebi.
-  Promise.all([
-    requisitar('/api/tarefas/caixa?caixa=enviadas&filtro=tudo').catch(() => ({ itens: [] })),
-    requisitar('/api/tarefas/caixa?caixa=recebidas&filtro=tudo').catch(() => ({ itens: [] }))
-  ]).then(([enviadas, recebidas]) => {
-    const vistas = new Set();
-    for (const item of [...enviadas.itens, ...recebidas.itens]) {
-      if (vistas.has(item.tarefa_id)) continue;
-      vistas.add(item.tarefa_id);
-      sugestoes.append(elemento('option', { attrs: { value: `#${item.tarefa_id} — ${item.titulo}` } }));
+  let modelos = null; // null = ainda carregando
+  let modeloEscolhido = null;
+
+  function marcarModeloAplicado(tarefa) {
+    modeloEscolhido = tarefa?.id ?? null;
+    modeloAplicado.hidden = !tarefa;
+    modeloAplicado.textContent = tarefa ? `Modelo: ${tarefa.titulo}` : '';
+    modeloAplicado.title = tarefa ? `Formulário preenchido com o modelo #${tarefa.id}` : '';
+  }
+
+  function abrirEscolherModelo() {
+    const janela = elemento('dialog', { classe: 'modal-escolher-modelo', attrs: { 'aria-label': 'Usar um modelo' } });
+    const busca = elemento('input', {
+      attrs: { type: 'search', autocomplete: 'off', placeholder: 'Buscar por nome, setor ou nº', 'aria-label': 'Buscar modelo' }
+    });
+    const contador = elemento('span', { classe: 'escolher-modelo-contador' });
+    const lista = elemento('ul', { classe: 'lista-modelos', attrs: { 'aria-label': 'Modelos' } });
+    const fecharJanela = elemento('button', { classe: 'detalhe-fechar', texto: '×', attrs: { type: 'button', 'aria-label': 'Fechar' } });
+    fecharJanela.addEventListener('click', () => janela.close());
+    janela.addEventListener('close', () => { janela.remove(); botaoModelo.focus(); });
+    janela.addEventListener('click', (evento) => { if (evento.target === janela) janela.close(); });
+
+    function desenhar() {
+      if (modelos === null) {
+        lista.replaceChildren(elemento('li', { classe: 'lista-modelos-vazio', texto: 'Carregando modelos...' }));
+        return;
+      }
+      const termo = normalizar(busca.value.trim().replace(/^#/, ''));
+      const visiveis = modelos.filter((m) => !termo ||
+        normalizar(`${m.id} ${m.titulo} ${m.setores ?? ''}`).includes(termo));
+      contador.textContent = visiveis.length === modelos.length
+        ? `${modelos.length} modelo${modelos.length === 1 ? '' : 's'}`
+        : `${visiveis.length} de ${modelos.length}`;
+      if (!visiveis.length) {
+        lista.replaceChildren(elemento('li', {
+          classe: 'lista-modelos-vazio',
+          texto: modelos.length ? 'Nenhum modelo encontrado.' : 'Nenhum modelo cadastrado ainda.'
+        }));
+        return;
+      }
+      lista.replaceChildren(...visiveis.map((m) => {
+        const destino = m.setores ?? '';
+        const botao = elemento('button', {
+          classe: `item-modelo${modeloEscolhido === m.id ? ' escolhido' : ''}`,
+          attrs: { type: 'button' }
+        },
+        elemento('span', { classe: 'item-modelo-texto' },
+          elemento('span', { classe: 'item-modelo-titulo', texto: m.titulo }),
+          elemento('span', { classe: 'item-modelo-destino', texto: destino || 'Sem setor definido' })),
+        elemento('span', { classe: 'item-modelo-info' },
+          m.itens ? elemento('span', { classe: 'item-modelo-itens', texto: `${m.itens} ${m.itens === 1 ? 'item' : 'itens'}` }) : '',
+          elemento('span', { classe: 'item-modelo-numero', texto: `#${m.id}` })));
+        botao.addEventListener('click', async () => {
+          lista.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          mensagem.textContent = '';
+          try {
+            const dados = await requisitar(`/api/tarefas/${m.id}`);
+            janela.close();
+            preencher(dados, { doModelo: true });
+          } catch (erro) {
+            lista.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+            toast('Não foi possível usar o modelo', { tipo: 'erro', detalhe: erro.message });
+          }
+        });
+        return elemento('li', {}, botao);
+      }));
     }
-  });
+    busca.addEventListener('input', desenhar);
+    // Enter usa o primeiro da lista; setas descem para a lista.
+    busca.addEventListener('keydown', (evento) => {
+      if (evento.key === 'Enter') { evento.preventDefault(); lista.querySelector('button:not(:disabled)')?.click(); }
+      if (evento.key === 'ArrowDown') { evento.preventDefault(); lista.querySelector('button')?.focus(); }
+    });
+    lista.addEventListener('keydown', (evento) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(evento.key)) return;
+      evento.preventDefault();
+      const botoes = [...lista.querySelectorAll('button')];
+      const atual = botoes.indexOf(document.activeElement);
+      const proximo = atual + (evento.key === 'ArrowDown' ? 1 : -1);
+      if (proximo < 0) busca.focus(); else botoes[Math.min(proximo, botoes.length - 1)]?.focus();
+    });
 
-  function preencher(dados) {
+    janela.append(
+      elemento('header', { classe: 'escolher-modelo-topo' },
+        elemento('div', {},
+          elemento('h2', { texto: 'Usar um modelo' }),
+          contador),
+        fecharJanela),
+      busca,
+      lista,
+      elemento('p', { classe: 'escolher-modelo-dica', texto: 'O formulário é preenchido com o modelo; revise antes de criar.' }));
+    document.body.append(janela);
+    janela.desenhar = desenhar;
+    janelaModelos = janela;
+    desenhar();
+    janela.showModal();
+    busca.focus();
+  }
+  let janelaModelos = null;
+  botaoModelo.addEventListener('click', abrirEscolherModelo);
+
+  function preencher(dados, { doModelo = false } = {}) {
     const { tarefa, destinos, checklist } = dados;
     titulo.value = tarefa.titulo;
     descricao.value = textoDescricao(tarefa.descricao_html);
@@ -477,20 +416,14 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
         ? Math.max(0, Math.round((new Date(tarefa.vencimento) - new Date(base)) / 864e5))
         : 0;
       vencimento.value = somarDias(hojeLocal(), dias);
+      sincronizarUrgente();
     }
 
-    // Destinos e responsáveis (só quem continua com a tarefa).
-    listaDestinos.replaceChildren();
-    let semResponsavel = 0;
-    for (const destino of destinos) {
-      adicionarDestino();
-      const bloco = listaDestinos.lastElementChild;
-      const usuarios = destino.responsaveis
-        .filter((p) => !['ENCAMINHADA', 'CANCELADA'].includes(p.status))
-        .map((p) => p.usuario_id);
-      if (!bloco.preencher({ ...destino, usuario_ids: usuarios })) semResponsavel++;
-    }
-    if (!listaDestinos.children.length) adicionarDestino();
+    // Responsáveis (só quem continua com a tarefa e ainda está ativo).
+    const usuarios = destinos.flatMap((destino) => destino.responsaveis
+      .filter((p) => !['ENCAMINHADA', 'CANCELADA'].includes(p.status))
+      .map((p) => Number(p.usuario_id)));
+    const semResponsavel = responsaveis.definir([...new Set(usuarios)]);
 
     // Checklists com os mesmos nomes, todos os itens desmarcados.
     limparChecklists();
@@ -505,8 +438,9 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
       criarGrupoChecklist({ nome, itens, comNome: Boolean(nome) });
     }
 
-    campoCopiar.value = `#${tarefa.id} — ${tarefa.titulo}`;
-    toast(`Copiado da tarefa #${tarefa.id}`, {
+    campoCopiar.value = doModelo ? '' : String(tarefa.id);
+    marcarModeloAplicado(doModelo ? tarefa : null);
+    toast(doModelo ? `Modelo #${tarefa.id} aplicado` : `Copiado da tarefa #${tarefa.id}`, {
       detalhe: semResponsavel
         ? 'Revise os campos. Algum responsável não pode mais receber: escolha de novo.'
         : 'Revise e ajuste o que precisar. Anexos e recorrência não são copiados.',
@@ -543,17 +477,32 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
   const cancelar = elemento('button', { classe: 'botao-secundario', texto: 'Cancelar', attrs: { type: 'button' } });
   const salvar = elemento('button', { classe: 'botao-acao botao-finalizar', texto: 'Criar tarefa', attrs: { type: 'submit' } });
 
+  // Tarefa modelo: processo salvo (sem prazo, sem recorrência, sem avisar ninguém).
+  const caixaModelo = elemento('input', { attrs: { type: 'checkbox' } });
+  const opcaoModelo = elemento('label', { classe: 'opcao-modelo', attrs: { hidden: true, title: 'Fica na lista de modelos para criar tarefas a partir dela' } },
+    caixaModelo,
+    elemento('span', {},
+      elemento('strong', { texto: 'Salvar como tarefa modelo' }),
+      elemento('small', { texto: ' — não entra como pendente; fica na lista de modelos para todos reutilizarem (ex.: passo a passo de formatação).' })));
+  caixaModelo.addEventListener('change', () => {
+    const modelo = caixaModelo.checked;
+    dialog.classList.toggle('criando-modelo', modelo);
+    salvar.textContent = modelo ? 'Salvar modelo' : 'Criar tarefa';
+    for (const c of [dataInicio, vencimento]) c.disabled = modelo;
+    blocoRecorrencia.hidden = modelo;
+  });
+
   const form = elemento('form', { classe: 'form-criar' },
     elemento('header', { classe: 'modal-reuniao-topo' }, elemento('h2', { texto: 'Criar tarefa' }), fechar),
-    barraCopiar,
+    barraAtalhos,
     elemento('div', { classe: 'criar-grade' },
       elemento('div', { classe: 'criar-coluna' },
         campo('Nome da tarefa *', titulo),
         elemento('section', { classe: 'criar-secao' },
-          elemento('h3', { texto: 'Para quem vai' }), listaDestinos, maisDestino),
+          elemento('h3', { texto: 'Para quem vai' }), responsaveis.elemento),
         elemento('section', { classe: 'criar-secao' },
           elemento('h3', { texto: 'Prioridade e prazo' }),
-          prioridade, dicaUrgente,
+          prioridade, dicaUrgente, dicaSemUrgente,
           elemento('div', { classe: 'destino-linha' },
             campo('Data inicial', dataInicio), campo('Vencimento', vencimento))),
         blocoRecorrencia),
@@ -563,13 +512,15 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
           '🎤 Se está usando computador e tem microfone, pode ditar em vez de digitar: ',
           'clique no campo e aperte ',
           elemento('kbd', { texto: 'Windows' }), ' + ', elemento('kbd', { texto: 'H' }), '.'),
-        campo('Descrição', descricao),
+        elemento('div', { classe: 'campo' }, elemento('span', { texto: 'Descrição' }),
+          barraFormatacao(descricao),
+          elemento('div', { classe: 'campo-com-emoji' }, descricao, botaoEmojis(descricao))),
         elemento('section', { classe: 'criar-secao' },
           elemento('h3', { texto: 'Checklist' }), areaChecklist, maisChecklist),
         elemento('section', { classe: 'criar-secao' },
           elemento('h3', { texto: 'Anexos' }), listaArquivos, anexar, seletor))),
     mensagem,
-    elemento('footer', { classe: 'modal-acoes' }, cancelar, salvar));
+    elemento('footer', { classe: 'modal-acoes' }, opcaoModelo, cancelar, salvar));
 
   dialog.append(form);
   document.body.append(dialog);
@@ -589,25 +540,41 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
         prioridade: prioridade.querySelector('input:checked').value,
         data_inicio: dataInicio.value || null,
         vencimento: vencimento.value || null,
-        destinos: [...listaDestinos.children].map((bloco) => bloco.lerDestino()),
+        responsaveis: responsaveis.escolhidos(),
         checklist: lerChecklist(),
-        recorrencia: null
+        recorrencia: null,
+        modelo: caixaModelo.checked
       };
 
-      if (frequencia.value) {
-        const escolha = termino.querySelector('input:checked').value;
-        corpo.recorrencia = {
-          frequencia: frequencia.value,
-          intervalo: Number(intervalo.value) || 1,
-          modo: modo.querySelector('input:checked').value,
-          termina_em: escolha === 'data' ? terminaEm.value || null : null,
-          max_ocorrencias: escolha === 'vezes' ? Number(vezes.value) : null
-        };
-        if (escolha === 'data' && !terminaEm.value) throw new Error('Informe a data de término da recorrência.');
+      if (!corpo.responsaveis.length) {
+        responsaveis.focar();
+        throw new Error('Escolha pelo menos um colaborador responsável.');
+      }
+
+      if (corpo.modelo) {
+        corpo.data_inicio = null;
+        corpo.vencimento = null;
+      } else {
+        corpo.recorrencia = recorrenciaCampos.valor();
       }
     } catch (erro) {
       mensagem.textContent = erro.message;
       return;
+    }
+
+    // Vencimento no sábado ou domingo: confirma antes (atrapalha a
+    // organização de quem recebe). Pode trocar para segunda com um clique.
+    if (corpo.vencimento && ehFimDeSemana(corpo.vencimento)) {
+      const escolha = await perguntarFimDeSemana(corpo.vencimento);
+      if (escolha === 'voltar') {
+        vencimento.focus();
+        vencimento.showPicker?.();
+        return;
+      }
+      if (escolha === 'segunda') {
+        corpo.vencimento = proximaSegunda(corpo.vencimento);
+        vencimento.value = corpo.vencimento;
+      }
     }
 
     salvar.disabled = true;
@@ -634,7 +601,8 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
       }
 
       dialog.close();
-      toast(`Tarefa #${id} criada`, {
+      aoCriar?.(id);
+      toast(corpo.modelo ? `Modelo #${id} salvo` : `Tarefa #${id} criada`, {
         tipo: falhas ? 'erro' : 'sucesso',
         detalhe: falhas ? `${falhas} anexo(s) não foram enviados. Anexe pelo detalhe da tarefa.` : corpo.titulo,
         aoClicar: async () => (await import('/js/detalhe-tarefa.js')).abrirDetalheTarefa(id)
@@ -642,11 +610,113 @@ export async function abrirCriarTarefa({ copiarDe = null } = {}) {
     } catch (erro) {
       mensagem.textContent = erro.message;
       salvar.disabled = false;
-      salvar.textContent = 'Criar tarefa';
+      salvar.textContent = caixaModelo.checked ? 'Salvar modelo' : 'Criar tarefa';
     }
   });
 
+  // Modelos para usar e se esta pessoa pode salvar como modelo.
+  requisitar('/api/tarefas/modelos')
+    .then(({ itens, pode_gerenciar: podeGerenciar }) => {
+      modelos = itens;
+      contadorModelos.textContent = String(itens.length);
+      contadorModelos.hidden = false;
+      if (janelaModelos?.open) janelaModelos.desenhar();
+      opcaoModelo.hidden = !podeGerenciar;
+      if (modelo && podeGerenciar) {
+        caixaModelo.checked = true;
+        caixaModelo.dispatchEvent(new Event('change'));
+      }
+    })
+    .catch(() => {
+      modelos = [];
+      botaoModelo.title = 'Não foi possível carregar os modelos';
+    });
+
   dialog.showModal();
-  if (copiarDe) preencher(copiarDe);
-  else titulo.focus();
+  if (copiarDe) preencher(copiarDe, { doModelo: Boolean(copiarDe.tarefa?.eh_modelo || copiarDe.permissoes?.eh_modelo) });
+  avisoAtencao(() => { if (!copiarDe) titulo.focus(); });
+}
+
+// ---------- Vencimento no fim de semana ----------
+const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+function diaDaSemana(iso) {
+  const [ano, mes, dia] = iso.split('-').map(Number);
+  return new Date(ano, mes - 1, dia).getDay();
+}
+function ehFimDeSemana(iso) {
+  const dia = diaDaSemana(iso);
+  return dia === 0 || dia === 6;
+}
+function proximaSegunda(iso) {
+  const [ano, mes, dia] = iso.split('-').map(Number);
+  const data = new Date(ano, mes - 1, dia);
+  data.setDate(data.getDate() + (data.getDay() === 6 ? 2 : 1));
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}-${String(data.getDate()).padStart(2, '0')}`;
+}
+function dataBr(iso) {
+  const [ano, mes, dia] = iso.split('-');
+  return `${dia}/${mes}/${ano}`;
+}
+
+// Devolve 'manter', 'segunda' ou 'voltar'.
+function perguntarFimDeSemana(iso) {
+  return new Promise((resolver) => {
+    const nomeDia = DIAS[diaDaSemana(iso)];
+    const segunda = proximaSegunda(iso);
+    let escolha = 'voltar';
+    const botao = (texto, classe, valor) => {
+      const b = elemento('button', { classe, texto, attrs: { type: 'button' } });
+      b.addEventListener('click', () => { escolha = valor; janela.close(); });
+      return b;
+    };
+    const usarSegunda = botao(`Mudar para segunda (${dataBr(segunda).slice(0, 5)})`, 'botao-acao', 'segunda');
+    const janela = elemento('dialog', { classe: 'modal-pequeno modal-atencao modal-fim-semana', attrs: { role: 'alertdialog' } },
+      elemento('form', { attrs: { method: 'dialog' } },
+        elemento('h2', { texto: 'Vencimento no fim de semana' }),
+        elemento('p', {},
+          'O vencimento ', elemento('strong', { texto: dataBr(iso) }),
+          ` cai num ${nomeDia}. Quer mesmo criar a tarefa com vencimento nesse dia?`),
+        elemento('p', { classe: 'fim-semana-dica', texto: 'Vencimento no fim de semana atrapalha a organização das prioridades de quem recebe a tarefa.' }),
+        elemento('div', { classe: 'modal-acoes' },
+          botao('Voltar e trocar a data', 'botao-secundario', 'voltar'),
+          botao(`Manter ${nomeDia}`, 'botao-secundario', 'manter'),
+          usarSegunda)));
+    janela.addEventListener('close', () => { janela.remove(); resolver(escolha); });
+    document.body.append(janela);
+    janela.showModal();
+    usarSegunda.focus();
+  });
+}
+
+// Ícone de documento/modelo do botão "Usar modelo".
+function iconeModelo() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icone');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<rect x="4" y="3.5" width="12" height="15" rx="2"/><path d="M8 7.5h4M8 11h4"/><path d="M8 21h10a2 2 0 0 0 2-2V7"/>';
+  return svg;
+}
+
+// Alerta mostrado toda vez que a janela "Criar tarefa" abre.
+function avisoAtencao(aoFechar) {
+  const aviso = elemento('dialog', { classe: 'modal-pequeno modal-atencao', attrs: { role: 'alertdialog' } });
+  const ok = elemento('button', { classe: 'botao-acao', texto: 'Entendi', attrs: { type: 'submit' } });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'atencao-icone');
+  svg.setAttribute('aria-hidden', 'true');
+  const uso = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  uso.setAttribute('href', '#i-urgente');
+  svg.append(uso);
+  const form = elemento('form', { attrs: { method: 'dialog' } },
+    svg,
+    elemento('h2', { texto: 'Atenção' }),
+    elemento('p', { texto: 'Seja objetivo e o mais específico possível. Lembre-se: você está criando uma tarefa.' }),
+    elemento('div', { classe: 'modal-acoes' }, ok));
+  aviso.append(form);
+  document.body.append(aviso);
+  aviso.addEventListener('close', () => { aviso.remove(); aoFechar?.(); });
+  aviso.showModal();
+  ok.focus();
 }

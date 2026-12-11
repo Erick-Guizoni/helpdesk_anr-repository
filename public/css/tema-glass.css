@@ -1,0 +1,223 @@
+/* =========================================================================
+   Tema "Glass" — visual com vidro fosco e desfoque. É o tema escuro (padrão)
+   e a base do tema claro GlassWhite (tema-claro.css). js/tema.js sempre põe
+   <html class="tema-glass"> e, no claro, também "tema-claro".
+   ========================================================================= */
+
+/* Fonte mais limpa e leve: Inter (arquivos em /fonts, licença em
+   fonts/INTER-LICENCA.txt). O negrito (700) usa o seminegrito, para o texto
+   ficar menos pesado. */
+@font-face { font-family: 'Inter ANR'; src: url('/fonts/inter-regular.woff') format('woff'); font-weight: 100 400; font-display: swap; }
+@font-face { font-family: 'Inter ANR'; src: url('/fonts/inter-medium.woff') format('woff'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Inter ANR'; src: url('/fonts/inter-semibold.woff') format('woff'); font-weight: 600 900; font-display: swap; }
+
+html.tema-glass {
+  --fonte: 'Inter ANR', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  --vidro: rgb(255 255 255 / .06);
+  --vidro-forte: rgb(255 255 255 / .09);
+  --vidro-borda: rgb(255 255 255 / .08);
+  --vidro-brilho: inset 0 1px 0 rgb(255 255 255 / .08);
+  --vidro-blur: blur(18px) saturate(150%);
+  --vidro-claro: rgb(255 255 255 / .9);
+  --sombra-suave: 0 4px 20px rgb(0 0 0 / .16);
+  /* Cantos arredondados, mas mais retos. */
+  --raio-p: 6px;
+  --raio: 8px;
+  --raio-g: 10px;
+  --raio-pill: 8px;
+  --linha: rgb(255 255 255 / .09);
+  --linha-forte: rgb(255 255 255 / .18);
+  font-family: var(--fonte);
+}
+.tema-glass body { font-family: var(--fonte); letter-spacing: .005em; -webkit-font-smoothing: antialiased; }
+.tema-glass h1 { font-weight: 600; letter-spacing: -.01em; }
+.tema-glass .numero-valor { font-weight: 600; }
+.tema-glass .detalhe-painel h3,
+.tema-glass .home-lista h2 { letter-spacing: .04em; }
+
+/* ---------- Fundo: imagem mais visível + manchas de cor desfocadas ---------- */
+.tema-glass .pagina-app {
+  background:
+    linear-gradient(160deg, rgb(16 16 20 / .88), rgb(16 16 20 / .95)),
+    #121216 url('/img/fundo.jpg') center / cover fixed no-repeat;
+}
+.tema-glass .pagina-app::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40vw 40vw at 6% 8%, rgb(227 16 26 / .1), transparent 70%),
+    radial-gradient(36vw 36vw at 94% 40%, rgb(255 255 255 / .04), transparent 70%);
+  filter: blur(40px);
+}
+
+/* ---------- Topo e abas ---------- */
+.tema-glass .topo {
+  background: rgb(18 18 22 / .55);
+  border-bottom: 1px solid var(--vidro-borda);
+  backdrop-filter: var(--vidro-blur);
+  -webkit-backdrop-filter: var(--vidro-blur);
+}
+.tema-glass .marca {
+  background: rgb(0 0 0 / .35);
+  border-right: 1px solid var(--vidro-borda);
+  border-bottom: 1px solid var(--vidro-borda);
+}
+.tema-glass .navegacao {
+  background: rgb(18 18 22 / .4);
+  border-bottom: 1px solid var(--vidro-borda);
+  backdrop-filter: var(--vidro-blur);
+  -webkit-backdrop-filter: var(--vidro-blur);
+}
+.tema-glass .aba {
+  color: var(--texto);
+  background: var(--vidro);
+  border-color: var(--vidro-borda);
+  box-shadow: var(--vidro-brilho);
+}
+.tema-glass .aba:hover { background: var(--vidro-forte); }
+.tema-glass .aba.ativa {
+  color: var(--texto-escuro);
+  background: rgb(255 255 255 / .92);
+  border-color: transparent;
+  box-shadow: none;
+}
+.tema-glass .aba-criar {
+  color: #fff;
+  background: linear-gradient(135deg, var(--marca), var(--marca-escura));
+  border-color: rgb(255 255 255 / .18);
+  box-shadow: none;
+}
+.tema-glass .aba-criar .icone { color: #fff; }
+.tema-glass .aba-criar:hover { filter: brightness(1.08); background: linear-gradient(135deg, var(--marca), var(--marca-escura)); }
+.tema-glass .aba-urgentes.tem-urgentes { background: rgb(220 38 38 / .85); }
+
+.tema-glass .botao-sair,
+.tema-glass .botao-sino,
+.tema-glass .botao-tema {
+  background: var(--vidro);
+  border: 1px solid var(--vidro-borda);
+}
+.tema-glass .avatar { box-shadow: 0 0 0 2px rgb(255 255 255 / .12); }
+
+/* ---------- Painéis (home, listas, filtros) ---------- */
+.tema-glass .numero,
+.tema-glass .home-lista,
+.tema-glass .lista-inbox,
+.tema-glass .inbox-filtros,
+.tema-glass .reunioes-lateral,
+.tema-glass .reunioes-lista,
+.tema-glass .consulta-filtros,
+.tema-glass .consulta-tabela-rolagem,
+.tema-glass .painel-admin,
+.tema-glass .urgentes-aviso,
+.tema-glass .cartao-urgente,
+.tema-glass .kanban-filtros {
+  background: var(--vidro);
+  border-color: var(--vidro-borda);
+  box-shadow: var(--vidro-brilho), var(--sombra-suave);
+  backdrop-filter: var(--vidro-blur);
+  -webkit-backdrop-filter: var(--vidro-blur);
+}
+.tema-glass .numero { border-left-width: 1px; position: relative; overflow: hidden; }
+.tema-glass .numero::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--cor, var(--pendente));
+}
+.tema-glass .numero:hover { background: var(--vidro-forte); border-left-color: var(--vidro-borda); }
+
+/* ---------- Quadro kanban ---------- */
+.tema-glass .coluna-kanban {
+  background: rgb(255 255 255 / .04);
+  border: 1px solid var(--vidro-borda);
+  border-top: 1px solid var(--vidro-borda);
+  box-shadow: var(--vidro-brilho), inset 0 2px 0 var(--cor);
+  backdrop-filter: var(--vidro-blur);
+  -webkit-backdrop-filter: var(--vidro-blur);
+}
+.tema-glass .coluna-kanban.sobre { background: rgb(255 255 255 / .1); }
+
+
+/* Cartões continuam claros (leitura), agora foscos e sem borda dura.
+   Sem blur por cartão para não pesar em PCs mais simples. */
+.tema-glass .cartao-tarefa {
+  background: var(--vidro-claro);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12);
+}
+.tema-glass .cartao-tarefa:hover { background: rgb(255 255 255 / .96); box-shadow: 0 6px 18px rgb(0 0 0 / .2); }
+.tema-glass .cartao-tarefa h3 { font-weight: 600; }
+
+/* ---------- Campos e botões ---------- */
+/* (busca da Caixa de entrada: visual soft em kanban.css) */
+.tema-glass .botao-secundario { background: var(--vidro); border-color: var(--vidro-borda); }
+.tema-glass .botao-secundario:hover { background: var(--vidro-forte); }
+
+
+/* ---------- Janelas (modais) ---------- */
+.tema-glass dialog::backdrop {
+  background: rgb(8 8 12 / .45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.tema-glass .modal-criar,
+.tema-glass .modal-detalhe-tarefa,
+.tema-glass .modal-pequeno,
+.tema-glass .admin-dialog,
+.tema-glass .modal-reuniao {
+  background: rgb(30 30 36 / .72);
+  border: 1px solid var(--vidro-borda);
+  box-shadow: var(--vidro-brilho), 0 30px 80px rgb(0 0 0 / .5);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+}
+.tema-glass .detalhe-painel,
+.tema-glass .criar-secao,
+.tema-glass .detalhe-meta-item {
+  background: rgb(255 255 255 / .04);
+  border-color: var(--vidro-borda);
+}
+.tema-glass .detalhe-fechar { background: var(--vidro); border: 1px solid var(--vidro-borda); }
+
+/* ---------- Notificações e avisos ---------- */
+.tema-glass .painel-notificacoes {
+  background: rgb(250 250 252 / .98);
+  border: 1px solid rgb(255 255 255 / .6);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+.tema-glass .notif-item.nao-lida { background: rgb(219 234 254 / .6); }
+.tema-glass .toast {
+  background: rgb(255 255 255 / .86);
+  border: 1px solid rgb(255 255 255 / .6);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Barras de rolagem discretas */
+.tema-glass ::-webkit-scrollbar { width: 10px; height: 10px; }
+.tema-glass ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .18); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+.tema-glass ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Botão de alternar tema claro/escuro ---------- */
+.botao-tema {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 12px;
+  color: var(--texto);
+  background: transparent;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--raio-pill);
+  font-size: .85rem;
+  font-weight: 600;
+}
+.botao-tema:hover { background: rgb(255 255 255 / .08); }
+.botao-tema .icone-tema { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

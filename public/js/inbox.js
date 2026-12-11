@@ -14,8 +14,47 @@ const FILTROS = [
   ['urgentes', 'Urgentes'],
   ['normais', 'Normais'],
   ['sem_data', 'Sem data'],
-  ['concluidas', 'Concluídas']
+  ['concluidas', 'Concluídas'],
+  ['canceladas', 'Canceladas'],
+  ['modelos', 'Modelos']
 ];
+
+// "Modelos" lista as tarefas modelo de todos, no formato de Enviadas.
+const visao = () => (estado.filtro === 'modelos' ? 'enviadas' : estado.caixa);
+const hoje = () => new Date().toLocaleDateString('sv-SE');
+const dm = (dia) => formatarDia(dia).slice(0, 5);
+
+// Prazo/Lembrete: as mesmas etiquetas do quadro "Atribuídas a mim".
+function etiquetasPrazo(item, aberta) {
+  const lista = [];
+  const venc = item.vencimento;
+  const plano = item.planejado_para;
+  if (venc) {
+    const vencida = venc < hoje();
+    const replanejada = vencida && plano && plano >= hoje();
+    lista.push(elemento('span', {
+      classe: `etiqueta-prazo ${vencida && aberta ? (replanejada ? 'venceu' : 'atrasada') : venc === hoje() && aberta ? 'hoje' : ''}`.trim(),
+      texto: vencida && aberta ? `Venceu em ${dm(venc)}` : venc === hoje() ? 'Vence hoje' : `Vence ${dm(venc)}`,
+      attrs: { title: 'Vencimento definido por quem criou' }
+    }));
+  }
+  if (plano && aberta) {
+    lista.push(elemento('span', {
+      classe: `etiqueta-prazo plano${plano === hoje() ? ' hoje' : ''}`,
+      texto: plano === hoje() ? 'Plano hoje' : `Plano ${dm(plano)}`,
+      attrs: { title: 'Planejamento do responsável' }
+    }));
+  }
+  if (item.lembrete && aberta) {
+    lista.push(elemento('span', {
+      classe: `etiqueta-prazo lembrete${item.lembrete <= hoje() ? ' chegou' : ''}`,
+      texto: item.lembrete === hoje() ? 'Lembrete hoje' : `Lembrete ${dm(item.lembrete)}`,
+      attrs: { title: 'Lembrete do checklist' }
+    }));
+  }
+  if (!lista.length) lista.push(elemento('span', { classe: 'etiqueta-prazo neutra', texto: 'Sem prazo' }));
+  return lista;
+}
 
 // O estado fica guardado enquanto a página estiver aberta,
 // para a caixa voltar como estava ao trocar de aba.
@@ -26,10 +65,11 @@ const estado = { caixa: 'recebidas', filtro: 'abertas', busca: '', pagina: 1, or
 function colunasCabecalho() {
   return [
     ['titulo', 'Tarefa'],
-    ['pessoa', estado.caixa === 'recebidas' ? 'Autor' : 'Responsáveis'],
+    ['pessoa', visao() === 'recebidas' ? 'Autor' : 'Responsáveis'],
     ['filial', 'Filial'],
-    ['vencimento', 'Vencimento'],
-    ['data', estado.caixa === 'recebidas' ? 'Recebida' : 'Criada'],
+    ['prazo', 'Prazo/Lembrete'],
+    ['data', visao() === 'recebidas' ? 'Recebida' : 'Criada'],
+    ['conclusao', 'Conclusão'],
     ['situacao', 'Situação']
   ];
 }
@@ -66,9 +106,11 @@ let conteudoAtual = null;
 
 function linhaItem(item) {
   const urgente = item.prioridade === 'URGENTE';
-  const status = estado.caixa === 'recebidas' ? item.status_atribuicao : item.status_tarefa;
-  const prazo = situacaoPrazo(item.vencimento);
-  const aberta = ['PENDENTE', 'EM_ANDAMENTO'].includes(status);
+  // Tarefa cancelada aparece como "Cancelada" também em Recebidas.
+  const status = item.status_tarefa === 'CANCELADA' ? 'CANCELADA'
+    : visao() === 'recebidas' ? item.status_atribuicao : item.status_tarefa;
+  const ehModelo = estado.filtro === 'modelos' || item.eh_modelo;
+  const aberta = !ehModelo && ['PENDENTE', 'EM_ANDAMENTO'].includes(status);
 
   const linha = elemento('button', {
     classe: [
@@ -82,11 +124,11 @@ function linhaItem(item) {
   const principal = elemento('span', { classe: 'item-principal' },
     elemento('strong', { texto: `#${item.tarefa_id} — ${item.titulo}` }),
     elemento('small', {
-      texto: [item.setor, item.assunto].filter(Boolean).join(' · ')
+      texto: item.setor ?? ''
     })
   );
 
-  const pessoa = estado.caixa === 'recebidas'
+  const pessoa = visao() === 'recebidas'
     ? elemento('span', { classe: 'item-coluna' },
         elemento('small', { texto: 'Autor' }),
         elemento('span', { texto: item.autor }))
@@ -98,23 +140,26 @@ function linhaItem(item) {
     elemento('small', { texto: 'Filial' }),
     elemento('span', { texto: item.empresa_origem }));
 
-  const vencimento = elemento('span', {
-    classe: `item-coluna${prazo === 'atrasada' && aberta ? ' atrasada' : ''}`
-  },
-  elemento('small', { texto: 'Vencimento' }),
-  elemento('span', { texto: item.vencimento ? formatarDia(item.vencimento) : 'Sem data' }));
+  const vencimento = elemento('span', { classe: 'item-coluna item-prazo' },
+    elemento('small', { texto: 'Prazo/Lembrete' }),
+    elemento('span', { classe: 'etiquetas-prazo' },
+      ...(ehModelo ? [elemento('span', { classe: 'etiqueta-prazo neutra', texto: '—' })] : etiquetasPrazo(item, aberta))));
 
   const recebida = elemento('span', { classe: 'item-coluna' },
-    elemento('small', { texto: estado.caixa === 'recebidas' ? 'Recebida' : 'Criada' }),
+    elemento('small', { texto: visao() === 'recebidas' ? 'Recebida' : 'Criada' }),
     elemento('span', {
-      texto: formatarDataHora(estado.caixa === 'recebidas' ? item.atribuida_em : item.criado_em)
+      texto: formatarDataHora(visao() === 'recebidas' ? item.atribuida_em : item.criado_em)
     }));
+
+  const conclusao = elemento('span', { classe: 'item-coluna' },
+    elemento('small', { texto: 'Conclusão' }),
+    elemento('span', { texto: item.concluida_em ? formatarDataHora(item.concluida_em) : '—' }));
 
   const selos = elemento('span', { classe: 'item-selos' },
     urgente ? elemento('span', { classe: 'selo selo-urgente', texto: 'Urgente' }) : null,
-    seloStatus(status));
+    ehModelo ? elemento('span', { classe: 'selo selo-modelo', texto: 'Modelo' }) : seloStatus(status));
 
-  linha.append(principal, pessoa, filial, vencimento, recebida, selos);
+  linha.append(principal, pessoa, filial, vencimento, recebida, conclusao, selos);
 
   linha.addEventListener('click', async () => {
     const { abrirDetalheTarefa } = await import('/js/detalhe-tarefa.js');

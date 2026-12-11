@@ -126,6 +126,59 @@ export function iniciarEventos({ abrirTarefa } = {}) {
     avisar('tarefa-concluida', dados);
   });
 
+  // Cancelada pelo emitente, ou mudança/pedido de prazo.
+  fonte.addEventListener('tarefa-cancelada', (evento) => {
+    const dados = JSON.parse(evento.data);
+    toast('Tarefa cancelada', {
+      detalhe: `#${dados.tarefa_id} — ${dados.titulo} (por ${dados.autor})${dados.motivo ? `: ${dados.motivo}` : ''}`,
+      duracao: 9000
+    });
+    atualizarSino({ balancar: true });
+    atualizarContadores();
+    avisar('tarefa-atualizada', dados);
+  });
+  fonte.addEventListener('tarefa-prazo', (evento) => {
+    const dados = JSON.parse(evento.data);
+    toast('Prazo da tarefa', {
+      detalhe: `#${dados.tarefa_id} — ${dados.titulo}: ${dados.autor} ${dados.texto}`,
+      duracao: 9000,
+      aoClicar: abrir(dados.tarefa_id)
+    });
+    atualizarSino({ balancar: true });
+    avisar('tarefa-atualizada', dados);
+  });
+
+  fonte.addEventListener('tarefa-removida', (evento) => {
+    const dados = JSON.parse(evento.data);
+    toast('Você foi retirado de uma tarefa', {
+      detalhe: `#${dados.tarefa_id} — ${dados.titulo} (por ${dados.autor})${dados.motivo ? `: ${dados.motivo}` : ''}`,
+      duracao: 9000
+    });
+    atualizarSino({ balancar: true });
+    atualizarContadores();
+    avisar('tarefa-atualizada', dados);
+  });
+
+  // Reaberta (informação nova) ou descrição alterada por quem criou.
+  for (const [nome, titulo] of [
+    ['tarefa-reaberta', 'Tarefa reaberta'],
+    ['tarefa-editada', 'Tarefa alterada']
+  ]) {
+    fonte.addEventListener(nome, (evento) => {
+      const dados = JSON.parse(evento.data);
+      toast(titulo, {
+        detalhe: nome === 'tarefa-reaberta'
+          ? `#${dados.tarefa_id} — ${dados.titulo} (por ${dados.autor}): ${dados.motivo}`
+          : `#${dados.tarefa_id} — ${dados.titulo}: ${dados.autor} alterou a descrição.`,
+        duracao: 9000,
+        aoClicar: abrir(dados.tarefa_id)
+      });
+      atualizarSino({ balancar: true });
+      atualizarContadores();
+      avisar('tarefa-atualizada', dados);
+    });
+  }
+
   fonte.addEventListener('tarefa-atualizada', (evento) => {
     const dados = JSON.parse(evento.data);
     atualizarContadores();
@@ -167,10 +220,42 @@ export function iniciarEventos({ abrirTarefa } = {}) {
     avisar('reuniao-nova', dados);
   });
 
+  // Reunião começa em 5 minutos (services/lembrete-reuniao.js): aviso na
+  // tela com 3 bipes. Só chega para o responsável e os participantes.
+  fonte.addEventListener('reuniao-lembrete', async (evento) => {
+    const dados = JSON.parse(evento.data);
+    piscarTitulo('📅 Reunião em 5 min');
+    atualizarSino({ balancar: true });
+    const { mostrarLembreteReuniao } = await import('/js/lembrete-reuniao.js');
+    mostrarLembreteReuniao(dados);
+  });
+
+  // Manutenção agendada, começou, terminou, cancelada ou encerrada antes.
+  fonte.addEventListener('manutencao-atualizada', async () => {
+    atualizarSino({ balancar: true });
+    const { atualizarManutencao } = await import('/js/manutencao.js');
+    atualizarManutencao();
+  });
+
+  fonte.addEventListener('reuniao-alterada', (evento) => {
+    const dados = JSON.parse(evento.data);
+    toast('Reunião alterada', {
+      detalhe: `${dados.titulo} — ${dados.autor}: ${dados.resumo}`,
+      duracao: 10000,
+      aoClicar: () => document.querySelector('[data-modulo="reunioes"]')?.click()
+    });
+    tocarAlerta('aviso');
+    atualizarSino({ balancar: true });
+    avisar('reuniao-atualizada', dados);
+  });
+
   fonte.addEventListener('reuniao-atualizada', (evento) => {
     const dados = JSON.parse(evento.data);
     if (dados.status === 'CANCELADA') {
       toast('Reunião cancelada', { tipo: 'erro', detalhe: dados.titulo });
+      atualizarSino({ balancar: true });
+    } else if (dados.status === 'RETIRADO') {
+      toast('Você foi retirado de uma reunião', { detalhe: dados.titulo });
       atualizarSino({ balancar: true });
     }
     atualizarContadores();
